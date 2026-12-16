@@ -1,0 +1,3 @@
+-keep class com.ansheats.core.model.** { *; }
+-keepclassmembers class com.ansheats.core.model.** { *; }
+-dontwarn org.webrtc.**

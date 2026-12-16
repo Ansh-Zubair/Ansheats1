@@ -1,0 +1,327 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted administrator privilege record.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Must be FieldValue.serverTimestamp()" }
+      },
+      "required": ["email", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User profile, phone/password verification hash, role, and AnshEats Money wallet.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "phone": { "type": "string" },
+        "passwordHash": { "type": "string" },
+        "role": { "type": "string", "enum": ["CUSTOMER", "PARTNER", "DELIVERY", "ADMIN"] },
+        "walletBalance": { "type": "number" },
+        "language": { "type": "string", "enum": ["en", "hi", "pa"] },
+        "accountStatus": { "type": "string", "enum": ["ACTIVE", "SUSPENDED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "displayName", "role", "walletBalance", "language", "accountStatus", "createdAt", "updatedAt"]
+    },
+    "Restaurant": {
+      "title": "Restaurant",
+      "description": "Partner restaurant profile with PAN, FSSAI, GSTIN, shop photo KYC, and geolocation.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "name": { "type": "string" },
+        "cuisine": { "type": "string" },
+        "description": { "type": "string" },
+        "address": { "type": "string" },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "phone": { "type": "string" },
+        "virtualNumber": { "type": "string" },
+        "kycPan": { "type": "string" },
+        "kycFssai": { "type": "string" },
+        "kycGstin": { "type": "string" },
+        "kycBankAccount": { "type": "string" },
+        "kycIfsc": { "type": "string" },
+        "kycShopPhotoUri": { "type": "string" },
+        "kycStatus": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "openStatus": { "type": "boolean" },
+        "rating": { "type": "number" },
+        "prepTimeMins": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "name", "cuisine", "address", "lat", "lng", "phone", "virtualNumber", "kycPan", "kycFssai", "kycStatus", "openStatus", "rating", "prepTimeMins", "createdAt", "updatedAt"]
+    },
+    "MenuItem": {
+      "title": "MenuItem",
+      "description": "Dish item belonging to a restaurant menu.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "restaurantId": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "price": { "type": "number" },
+        "veg": { "type": "boolean" },
+        "available": { "type": "boolean" },
+        "prepMins": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "restaurantId", "name", "category", "price", "veg", "available", "prepMins", "createdAt", "updatedAt"]
+    },
+    "DeliveryPartner": {
+      "title": "DeliveryPartner",
+      "description": "Delivery rider KYC, live GPS/heading, gig status, and earnings wallet.",
+      "type": "object",
+      "properties": {
+        "driverUid": { "type": "string" },
+        "fullName": { "type": "string" },
+        "phone": { "type": "string" },
+        "vehicleType": { "type": "string", "enum": ["BIKE", "SCOOTER", "EV"] },
+        "vehicleNumber": { "type": "string" },
+        "kycAadhaar": { "type": "string" },
+        "kycLicense": { "type": "string" },
+        "kycRcNumber": { "type": "string" },
+        "kycBankUpi": { "type": "string" },
+        "kycPhotoUri": { "type": "string" },
+        "kycStatus": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "onlineStatus": { "type": "boolean" },
+        "activeGigSlot": { "type": "string" },
+        "activeGigEndEpochMs": { "type": "integer" },
+        "currentLat": { "type": "number" },
+        "currentLng": { "type": "number" },
+        "currentHeading": { "type": "number" },
+        "virtualNumber": { "type": "string" },
+        "totalEarnings": { "type": "number" },
+        "withdrawableBalance": { "type": "number" },
+        "totalDeliveries": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["driverUid", "fullName", "phone", "vehicleType", "vehicleNumber", "kycAadhaar", "kycLicense", "kycStatus", "onlineStatus", "virtualNumber", "totalEarnings", "withdrawableBalance", "totalDeliveries", "createdAt", "updatedAt"]
+    },
+    "GigBooking": {
+      "title": "GigBooking",
+      "description": "Delivery partner scheduled gig shift slot.",
+      "type": "object",
+      "properties": {
+        "driverUid": { "type": "string" },
+        "slotLabel": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "startHourIst": { "type": "integer" },
+        "endHourIst": { "type": "integer" },
+        "endEpochMs": { "type": "integer" },
+        "nightFareEligible": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["BOOKED", "ACTIVE", "COMPLETED", "CANCELLED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["driverUid", "slotLabel", "dateKey", "startHourIst", "endHourIst", "endEpochMs", "nightFareEligible", "status", "createdAt", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Food delivery order with no-GST breakdown, distance fee, Pickup OTP, deep timeline, and live rider GPS.",
+      "type": "object",
+      "properties": {
+        "customerUid": { "type": "string" },
+        "restaurantId": { "type": "string" },
+        "restaurantOwnerUid": { "type": "string" },
+        "restaurantName": { "type": "string" },
+        "restaurantAddress": { "type": "string" },
+        "restaurantLat": { "type": "number" },
+        "restaurantLng": { "type": "number" },
+        "restaurantVirtualPhone": { "type": "string" },
+        "driverUid": { "type": "string" },
+        "driverName": { "type": "string" },
+        "driverVirtualPhone": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerAddress": { "type": "string" },
+        "customerLat": { "type": "number" },
+        "customerLng": { "type": "number" },
+        "customerVirtualPhone": { "type": "string" },
+        "itemsSummary": { "type": "string" },
+        "itemTotal": { "type": "number" },
+        "platformFee": { "type": "number" },
+        "supplyFee": { "type": "number" },
+        "donateFee": { "type": "number" },
+        "distanceKm": { "type": "number" },
+        "deliveryFee": { "type": "number" },
+        "nightFareBonus": { "type": "number" },
+        "kmBonus": { "type": "number" },
+        "grandTotal": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["COD", "ONLINE_MANUAL", "ANSHEATS_MONEY"] },
+        "paymentStatus": { "type": "string", "enum": ["PENDING", "PENDING_VERIFICATION", "VERIFIED", "PAID_COD"] },
+        "utrReference": { "type": "string" },
+        "status": { "type": "string", "enum": ["PLACED", "ACCEPTED", "PREPARING", "READY_FOR_PICKUP", "DRIVER_ASSIGNED", "REACHED_RESTAURANT", "PICKING_ORDER", "PICKED_UP", "ON_THE_WAY", "DELIVERED", "CANCELLED"] },
+        "pickupOtp": { "type": "string" },
+        "riderLat": { "type": "number" },
+        "riderLng": { "type": "number" },
+        "riderHeading": { "type": "number" },
+        "drivingMode": { "type": "string", "enum": ["GPS", "MANUAL_BIKE"] },
+        "timeline": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["customerUid", "restaurantId", "restaurantOwnerUid", "restaurantName", "customerName", "customerAddress", "itemsSummary", "itemTotal", "platformFee", "supplyFee", "donateFee", "distanceKm", "deliveryFee", "grandTotal", "paymentMethod", "paymentStatus", "status", "pickupOtp", "createdAt", "updatedAt"]
+    },
+    "CallSession": {
+      "title": "CallSession",
+      "description": "WebRTC signaling & masked virtual number (+91 44/22/80) call session.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string" },
+        "callerUid": { "type": "string" },
+        "callerRole": { "type": "string" },
+        "calleeUid": { "type": "string" },
+        "calleeRole": { "type": "string" },
+        "callMode": { "type": "string", "enum": ["MASKED_VIRTUAL", "WEBRTC_DIRECT"] },
+        "virtualNumber": { "type": "string" },
+        "status": { "type": "string", "enum": ["RINGING", "ACCEPTED", "REJECTED", "ENDED"] },
+        "sdpOffer": { "type": "string" },
+        "sdpAnswer": { "type": "string" },
+        "callerIce": { "type": "array" },
+        "calleeIce": { "type": "array" },
+        "durationSec": { "type": "integer" },
+        "recordedLocal": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "callerUid", "callerRole", "calleeUid", "calleeRole", "callMode", "virtualNumber", "status", "createdAt", "updatedAt"]
+    },
+    "CallAnalytics": {
+      "title": "CallAnalytics",
+      "description": "Call recording metadata and call quality/duration analytics.",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string" },
+        "orderId": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "callerRole": { "type": "string" },
+        "calleeRole": { "type": "string" },
+        "callMode": { "type": "string" },
+        "virtualNumber": { "type": "string" },
+        "outcome": { "type": "string" },
+        "durationSec": { "type": "integer" },
+        "recordedFileName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sessionId", "orderId", "participantUids", "callMode", "virtualNumber", "outcome", "durationSec", "createdAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Support ticket across Customer, Partner, Delivery, and Admin.",
+      "type": "object",
+      "properties": {
+        "userUid": { "type": "string" },
+        "userName": { "type": "string" },
+        "userPhone": { "type": "string" },
+        "appRole": { "type": "string", "enum": ["CUSTOMER", "PARTNER", "DELIVERY"] },
+        "orderId": { "type": "string" },
+        "subject": { "type": "string" },
+        "message": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN", "IN_PROGRESS", "RESOLVED"] },
+        "adminReply": { "type": "string" },
+        "supportChannel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userUid", "userName", "appRole", "subject", "message", "status", "createdAt", "updatedAt"]
+    },
+    "WithdrawalRequest": {
+      "title": "WithdrawalRequest",
+      "description": "Delivery or restaurant partner earnings withdrawal request.",
+      "type": "object",
+      "properties": {
+        "userUid": { "type": "string" },
+        "role": { "type": "string", "enum": ["DELIVERY", "PARTNER"] },
+        "amount": { "type": "number" },
+        "kmBonusAmount": { "type": "number" },
+        "nightFareAmount": { "type": "number" },
+        "upiOrBank": { "type": "string" },
+        "status": { "type": "string", "enum": ["REQUESTED", "PROCESSING", "PAID", "REJECTED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userUid", "role", "amount", "upiOrBank", "status", "createdAt", "updatedAt"]
+    },
+    "PlatformConfig": {
+      "title": "PlatformConfig",
+      "description": "Global platform fee, 7km free delivery rule, night fare (10pm IST), and support numbers.",
+      "type": "object",
+      "properties": {
+        "platformFee": { "type": "number" },
+        "supplyFee": { "type": "number" },
+        "donateFeeDefault": { "type": "number" },
+        "freeDeliveryMaxKm": { "type": "number" },
+        "distanceFeeBase": { "type": "number" },
+        "distanceFeePerKm": { "type": "number" },
+        "nightFareStartHourIst": { "type": "integer" },
+        "nightFareBonus": { "type": "number" },
+        "kmBonusBelow7": { "type": "number" },
+        "kmBonusAbove7": { "type": "number" },
+        "customerSupportPhone": { "type": "string" },
+        "partnerSupportPhone": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["platformFee", "supplyFee", "donateFeeDefault", "freeDeliveryMaxKm", "distanceFeeBase", "distanceFeePerKm", "nightFareStartHourIst", "nightFareBonus", "customerSupportPhone", "partnerSupportPhone", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin role grants."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles, phone/password credential hashes, and AnshEats Money wallet."
+    },
+    "/restaurants/{restaurantId}": {
+      "schema": { "$ref": "#/entities/Restaurant" },
+      "description": "Partner restaurants with PAN/FSSAI/GSTIN/Shop KYC."
+    },
+    "/restaurants/{restaurantId}/menuItems/{itemId}": {
+      "schema": { "$ref": "#/entities/MenuItem" },
+      "description": "Restaurant menu catalog items."
+    },
+    "/deliveryPartners/{driverUid}": {
+      "schema": { "$ref": "#/entities/DeliveryPartner" },
+      "description": "Delivery rider KYC, live location, and earnings."
+    },
+    "/deliveryPartners/{driverUid}/gigs/{gigId}": {
+      "schema": { "$ref": "#/entities/GigBooking" },
+      "description": "Delivery partner booked gig shifts."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Orders with timeline, Pickup OTP, payment verification, and live rider coordinates."
+    },
+    "/callSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/CallSession" },
+      "description": "WebRTC signaling & masked virtual number ringing sessions."
+    },
+    "/callAnalytics/{analyticsId}": {
+      "schema": { "$ref": "#/entities/CallAnalytics" },
+      "description": "Call recording & analytics logs."
+    },
+    "/supportTickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Support tickets across apps."
+    },
+    "/withdrawals/{withdrawalId}": {
+      "schema": { "$ref": "#/entities/WithdrawalRequest" },
+      "description": "Partner & driver withdrawal requests."
+    },
+    "/appConfig/{docId}": {
+      "schema": { "$ref": "#/entities/PlatformConfig" },
+      "description": "Platform-wide pricing and support configuration."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "AnshEats",
+  "description": "AnshEats multi-app food delivery ecosystem with live GPS tracking, partner & delivery KYC, gig booking, WebRTC calling, and admin controls.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
