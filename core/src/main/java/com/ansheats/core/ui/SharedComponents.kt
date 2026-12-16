@@ -23,8 +23,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
@@ -286,7 +286,7 @@ fun SupportCenterPanel(
                             },
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Filled.Chat, contentDescription = "WhatsApp support")
+                            Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "WhatsApp support")
                             Spacer(Modifier.width(6.dp))
                             Text("WhatsApp")
                         }
