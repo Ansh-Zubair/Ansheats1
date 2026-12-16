@@ -17,11 +17,20 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
+
+      - name: Set up Android SDK & Accept Licenses
+        uses: android-actions/setup-android@v3
+
+      - name: Ensure Android SDK 36.1 & Build Tools Installed
+        run: |
+          SDKMANAGER="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-36.1" "build-tools;36.0.0" || "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0" || true
 
       - name: Restore debug.keystore for signing
         run: |
@@ -36,7 +45,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build all 4 AnshEats APKs
-        run: ./gradlew :app:assembleDebug :partner:assembleDebug :delivery:assembleDebug :admin:assembleDebug --no-daemon
+        run: ./gradlew :app:assembleDebug :partner:assembleDebug :delivery:assembleDebug :admin:assembleDebug --no-daemon --max-workers=2 -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=768m" --stacktrace
 
       - name: Collect 4 APKs into src/
         run: |
