@@ -18,6 +18,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.ansheats.core.R as CoreR
 import com.ansheats.core.auth.AnshEatsAuthScreen
+import com.ansheats.core.auth.EmailOtpManager
 import com.ansheats.core.auth.FirebaseSetupPendingScreen
 import com.ansheats.core.auth.authStateFlow
 import com.ansheats.core.data.AnshEatsRepository
@@ -64,10 +65,17 @@ private fun DeliveryRootNavigation() {
     val auth = remember { Firebase.auth }
     var authRefreshTick by remember { mutableStateOf(0) }
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    val emailSession by EmailOtpManager.observeActiveSession(context)
+        .collectAsStateWithLifecycle(initialValue = EmailOtpManager.getActiveSession(context))
     val webClientId = remember(context) { FirebaseBootstrap.readWebClientId(context) }
 
-    val user = currentUser ?: remember(authRefreshTick) { runCatching { auth.currentUser }.getOrNull() }
-    if (user == null) {
+    val activeUid = currentUser?.uid
+        ?: emailSession?.uid
+        ?: remember(authRefreshTick) {
+            runCatching { auth.currentUser?.uid }.getOrNull()
+                ?: EmailOtpManager.getActiveSession(context)?.uid
+        }
+    if (activeUid == null) {
         AnshEatsAuthScreen(
             appTitle = "AnshEats Delivery",
             appSubtitle = "Book gigs, live GPS or manual bike steering, KM bonuses & 10 PM night fare",
@@ -76,14 +84,14 @@ private fun DeliveryRootNavigation() {
             onAuthSuccess = { authRefreshTick++ }
         )
     } else {
-        key(user.uid) {
+        key(activeUid) {
             val vm: DeliveryViewModel = viewModel(
-                key = user.uid,
+                key = activeUid,
                 factory = viewModelFactory {
                     initializer {
                         val app = checkNotNull(this[APPLICATION_KEY])
                         val db = FirebaseBootstrap.getFirestore(app)
-                        DeliveryViewModel(AnshEatsRepository(db), user.uid)
+                        DeliveryViewModel(AnshEatsRepository(db, appContext = app), activeUid)
                     }
                 }
             )

@@ -151,7 +151,7 @@ fun AnshEatsProfileErrorScreen(
                     Text("Retry Connection")
                 }
                 OutlinedButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth()) {
-                    Text("Switch Google Account")
+                    Text("Switch Account")
                 }
             }
         }

@@ -159,7 +159,8 @@ fun DeliveryAppScreen(
     val currentLanguage by languageManager.languageFlow.collectAsStateWithLifecycle(initialValue = AppLanguage.ENGLISH)
 
     val (gpsState, requestGps) = rememberDeviceGpsState(active = true)
-    var phoneVerifiedInSession by remember { mutableStateOf(false) }
+    val isEmailOnlySession = remember { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser == null }
+    var phoneVerifiedInSession by remember { mutableStateOf(isEmailOnlySession) }
     var activeTab by remember { mutableStateOf(DeliveryTab.RADAR) }
     var showKycEditor by remember { mutableStateOf(false) }
     var showLangDialog by remember { mutableStateOf(false) }
@@ -187,7 +188,7 @@ fun DeliveryAppScreen(
         AnshEatsLoadingScreen(
             title = "AnshEats Delivery Partner",
             subtitle = "Loading rider profile & gig schedule...",
-            onSignOut = { signOut(credentialManager, scope) }
+            onSignOut = { signOut(credentialManager, scope, context = context) }
         )
         return
     }
@@ -197,17 +198,17 @@ fun DeliveryAppScreen(
             title = "AnshEats Delivery Partner",
             errorMessage = deliveryInitError,
             onRetry = { scope.launch { viewModel.repository.ensureUserProfile("DELIVERY") } },
-            onSignOut = { signOut(credentialManager, scope) }
+            onSignOut = { signOut(credentialManager, scope, context = context) }
         )
         return
     }
-    if (profile != null && (!phoneVerifiedInSession || profile.phone.isBlank() || profile.passwordHash.isBlank())) {
+    if (profile != null && !isEmailOnlySession && (!phoneVerifiedInSession || profile.phone.isBlank() || profile.passwordHash.isBlank())) {
         PhonePasswordSecurityScreen(
             appTitle = "AnshEats Delivery Partner",
             profile = profile,
             repository = viewModel.repository,
             onVerified = { phoneVerifiedInSession = true },
-            onSignOut = { signOut(credentialManager, scope) }
+            onSignOut = { signOut(credentialManager, scope, context = context) }
         )
         return
     }
@@ -259,7 +260,7 @@ fun DeliveryAppScreen(
                 }
             },
             onCancel = if (partner != null) ({ showKycEditor = false }) else null,
-            onSignOut = { signOut(credentialManager, scope) }
+            onSignOut = { signOut(credentialManager, scope, context = context) }
         )
         return
     }
@@ -445,7 +446,7 @@ fun DeliveryAppScreen(
                                         OutlinedButton(onClick = { showKycEditor = true }, modifier = Modifier.fillMaxWidth()) {
                                             Text("Edit Rider KYC & Photo")
                                         }
-                                        Button(onClick = { signOut(credentialManager, scope) }, modifier = Modifier.fillMaxWidth()) {
+                                        Button(onClick = { signOut(credentialManager, scope, context = context) }, modifier = Modifier.fillMaxWidth()) {
                                             Text("Sign Out")
                                         }
                                     }
@@ -590,7 +591,7 @@ private fun DeliveryKycWizardScreen(
                     Text(if (step < 6) "Next" else "Submit Rider KYC")
                 }
             }
-            TextButton(onClick = onSignOut, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Switch Google Account") }
+            TextButton(onClick = onSignOut, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Switch Account") }
         }
     }
 }

@@ -131,7 +131,8 @@ fun PartnerAppScreen(
     val withdrawalsState by viewModel.withdrawals.collectAsStateWithLifecycle()
     val currentLanguage by languageManager.languageFlow.collectAsStateWithLifecycle(initialValue = AppLanguage.ENGLISH)
 
-    var phoneVerifiedInSession by remember { mutableStateOf(false) }
+    val isEmailOnlySession = remember { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser == null }
+    var phoneVerifiedInSession by remember { mutableStateOf(isEmailOnlySession) }
     var activeTab by remember { mutableStateOf(PartnerTab.ORDERS) }
     var showKycEditor by remember { mutableStateOf(false) }
     var showLangDialog by remember { mutableStateOf(false) }
@@ -143,7 +144,7 @@ fun PartnerAppScreen(
         AnshEatsLoadingScreen(
             title = "AnshEats Partner",
             subtitle = "Loading your kitchen dashboard & KYC...",
-            onSignOut = { signOut(credentialManager, scope) }
+            onSignOut = { signOut(credentialManager, scope, context = context) }
         )
         return
     }
@@ -153,17 +154,17 @@ fun PartnerAppScreen(
             title = "AnshEats Partner",
             errorMessage = partnerInitError,
             onRetry = { scope.launch { viewModel.repository.ensureUserProfile("PARTNER") } },
-            onSignOut = { signOut(credentialManager, scope) }
+            onSignOut = { signOut(credentialManager, scope, context = context) }
         )
         return
     }
-    if (profile != null && (!phoneVerifiedInSession || profile.phone.isBlank() || profile.passwordHash.isBlank())) {
+    if (profile != null && !isEmailOnlySession && (!phoneVerifiedInSession || profile.phone.isBlank() || profile.passwordHash.isBlank())) {
         PhonePasswordSecurityScreen(
             appTitle = "AnshEats Partner",
             profile = profile,
             repository = viewModel.repository,
             onVerified = { phoneVerifiedInSession = true },
-            onSignOut = { signOut(credentialManager, scope) }
+            onSignOut = { signOut(credentialManager, scope, context = context) }
         )
         return
     }
@@ -216,7 +217,7 @@ fun PartnerAppScreen(
                 }
             },
             onCancel = if (restaurant != null) ({ showKycEditor = false }) else null,
-            onSignOut = { signOut(credentialManager, scope) }
+            onSignOut = { signOut(credentialManager, scope, context = context) }
         )
         return
     }
@@ -364,7 +365,7 @@ fun PartnerAppScreen(
                                         OutlinedButton(onClick = { showKycEditor = true }, modifier = Modifier.fillMaxWidth()) {
                                             Text("Update KYC & Shop Photo")
                                         }
-                                        Button(onClick = { signOut(credentialManager, scope) }, modifier = Modifier.fillMaxWidth()) {
+                                        Button(onClick = { signOut(credentialManager, scope, context = context) }, modifier = Modifier.fillMaxWidth()) {
                                             Text("Sign Out")
                                         }
                                     }
@@ -536,7 +537,7 @@ private fun PartnerKycWizardScreen(
                 }
             }
             TextButton(onClick = onSignOut, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                Text("Switch Google Account")
+                Text("Switch Account")
             }
         }
     }

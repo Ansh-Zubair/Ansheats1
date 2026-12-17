@@ -130,7 +130,8 @@ fun AdminAppScreen(
     val callAnalyticsState by viewModel.allCallAnalytics.collectAsStateWithLifecycle()
     val currentLanguage by languageManager.languageFlow.collectAsStateWithLifecycle(initialValue = AppLanguage.ENGLISH)
 
-    var phoneVerifiedInSession by remember { mutableStateOf(false) }
+    val isEmailOnlySession = remember { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser == null }
+    var phoneVerifiedInSession by remember { mutableStateOf(isEmailOnlySession) }
     var activeTab by remember { mutableStateOf(AdminTab.OVERVIEW) }
     var showLangDialog by remember { mutableStateOf(false) }
     var editingUser by remember { mutableStateOf<UserProfile?>(null) }
@@ -142,7 +143,7 @@ fun AdminAppScreen(
         AnshEatsLoadingScreen(
             title = "AnshEats Admin",
             subtitle = "Loading God-Mode database & controls...",
-            onSignOut = { signOut(credentialManager, scope) }
+            onSignOut = { signOut(credentialManager, scope, context = context) }
         )
         return
     }
@@ -154,17 +155,17 @@ fun AdminAppScreen(
                 scope.launch { viewModel.repository.ensureUserProfile("CUSTOMER") }
                 viewModel.retryAdminBootstrap()
             },
-            onSignOut = { signOut(credentialManager, scope) }
+            onSignOut = { signOut(credentialManager, scope, context = context) }
         )
         return
     }
-    if (profile != null && (!phoneVerifiedInSession || profile.phone.isBlank() || profile.passwordHash.isBlank())) {
+    if (profile != null && !isEmailOnlySession && (!phoneVerifiedInSession || profile.phone.isBlank() || profile.passwordHash.isBlank())) {
         PhonePasswordSecurityScreen(
             appTitle = "AnshEats Admin",
             profile = profile,
             repository = viewModel.repository,
             onVerified = { phoneVerifiedInSession = true },
-            onSignOut = { signOut(credentialManager, scope) }
+            onSignOut = { signOut(credentialManager, scope, context = context) }
         )
         return
     }
@@ -250,7 +251,7 @@ fun AdminAppScreen(
                     IconButton(onClick = { showLangDialog = true }, modifier = Modifier.testTag("admin_language_btn")) {
                         Icon(Icons.Filled.Language, contentDescription = "Language")
                     }
-                    IconButton(onClick = { signOut(credentialManager, scope) }, modifier = Modifier.testTag("admin_signout_btn")) {
+                    IconButton(onClick = { signOut(credentialManager, scope, context = context) }, modifier = Modifier.testTag("admin_signout_btn")) {
                         Icon(Icons.Filled.Logout, contentDescription = "Sign out")
                     }
                 }
@@ -297,7 +298,7 @@ fun AdminAppScreen(
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Button(onClick = { viewModel.retryAdminBootstrap() }) { Text("Retry Admin Access") }
-                                        OutlinedButton(onClick = { signOut(credentialManager, scope) }) { Text("Switch Google Account") }
+                                        OutlinedButton(onClick = { signOut(credentialManager, scope, context = context) }) { Text("Switch Account") }
                                     }
                                 }
                             }

@@ -152,7 +152,8 @@ fun CustomerAppScreen(
     val labels = remember(currentLanguage) { AppStrings.forLang(currentLanguage) }
 
     val (gpsState, requestGpsPermission) = rememberDeviceGpsState(active = true)
-    var phoneVerifiedInSession by remember { mutableStateOf(false) }
+    val isEmailOnlySession = remember { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser == null }
+    var phoneVerifiedInSession by remember { mutableStateOf(isEmailOnlySession) }
     var activeTab by remember { mutableStateOf(CustomerTab.EXPLORE) }
     var trackedOrderId by remember { mutableStateOf<String?>(null) }
     var showLanguageDialog by remember { mutableStateOf(false) }
@@ -163,7 +164,7 @@ fun CustomerAppScreen(
         AnshEatsLoadingScreen(
             title = "AnshEats",
             subtitle = "Connecting to live partner kitchens...",
-            onSignOut = { signOut(credentialManager, scope) }
+            onSignOut = { signOut(credentialManager, scope, context = context) }
         )
         return
     }
@@ -172,17 +173,17 @@ fun CustomerAppScreen(
             title = "AnshEats",
             errorMessage = (profileState as UiState.Error).message,
             onRetry = { scope.launch { viewModel.repository.ensureUserProfile("CUSTOMER") } },
-            onSignOut = { signOut(credentialManager, scope) }
+            onSignOut = { signOut(credentialManager, scope, context = context) }
         )
         return
     }
-    if (profile != null && (!phoneVerifiedInSession || profile.phone.isBlank() || profile.passwordHash.isBlank())) {
+    if (profile != null && !isEmailOnlySession && (!phoneVerifiedInSession || profile.phone.isBlank() || profile.passwordHash.isBlank())) {
         PhonePasswordSecurityScreen(
             appTitle = "AnshEats",
             profile = profile,
             repository = viewModel.repository,
             onVerified = { phoneVerifiedInSession = true },
-            onSignOut = { signOut(credentialManager, scope) }
+            onSignOut = { signOut(credentialManager, scope, context = context) }
         )
         return
     }
@@ -434,7 +435,7 @@ fun CustomerAppScreen(
                                             .onSuccess { snackbarHostState.showSnackbar("AnshEats Money topped up by ₹${amt.toInt()}") }
                                     }
                                 },
-                                onSignOut = { signOut(credentialManager, scope) },
+                                onSignOut = { signOut(credentialManager, scope, context = context) },
                                 modifier = contentModifier
                             )
                         }

@@ -78,6 +78,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import org.webrtc.AudioTrack
@@ -735,9 +736,12 @@ fun IncomingCallListenerOverlay(
 
     LaunchedEffect(currentUid) {
         if (currentUid.isBlank()) return@LaunchedEffect
+        val firebaseSignedIn = runCatching { FirebaseAuth.getInstance().currentUser != null }.getOrDefault(false)
+        if (!firebaseSignedIn) return@LaunchedEffect
         db.collection("callSessions")
             .whereEqualTo("calleeUid", currentUid)
             .snapshots()
+            .catch { android.util.Log.w("Calls", "Incoming call listener paused: ${it.message}") }
             .collect { snap ->
                 val list = snap.toObjects(CallSession::class.java, ServerTimestampBehavior.ESTIMATE)
                 incomingSession = list.firstOrNull { it.status == "RINGING" || it.status == "ACCEPTED" }

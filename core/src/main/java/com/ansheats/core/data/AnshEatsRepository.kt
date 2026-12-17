@@ -1,5 +1,6 @@
 package com.ansheats.core.data
 
+import android.content.Context
 import com.ansheats.core.model.CallAnalytics
 import com.ansheats.core.model.CallSession
 import com.ansheats.core.model.DeliveryPartner
@@ -31,8 +32,12 @@ import java.util.UUID
 
 class AnshEatsRepository(
     private val db: FirebaseFirestore,
-    private val auth: FirebaseAuth = Firebase.auth
+    private val auth: FirebaseAuth = Firebase.auth,
+    private val appContext: Context? = null
 ) {
+    private val localStore: LocalEmailSessionStore?
+        get() = if (auth.currentUser == null && appContext != null) LocalEmailSessionStore.getInstance(appContext) else null
+
     private fun requireUserId(): String {
         return auth.currentUser?.uid
             ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
@@ -54,6 +59,10 @@ class AnshEatsRepository(
     // --- User Profile & Auth Credentials ---
 
     fun observeUserProfile(uid: String): Flow<UserProfile?> = flow {
+        localStore?.let { store ->
+            emitAll(store.observeUserProfile(uid))
+            return@flow
+        }
         val path = "users/$uid"
         emitAll(
             db.collection("users").document(uid)
@@ -64,6 +73,7 @@ class AnshEatsRepository(
     }
 
     suspend fun ensureUserProfile(role: String): Result<UserProfile> {
+        localStore?.let { return it.ensureUserProfile(role) }
         val user = auth.currentUser ?: return Result.failure(IllegalStateException("Not signed in"))
         val uid = user.uid
         val path = "users/$uid"
@@ -102,6 +112,7 @@ class AnshEatsRepository(
     }
 
     suspend fun ensureAdminRecord(): Result<Unit> {
+        if (localStore != null) return Result.success(Unit)
         val user = auth.currentUser ?: return Result.failure(IllegalStateException("Not signed in"))
         val path = "admins/${user.uid}"
         return try {
@@ -124,6 +135,7 @@ class AnshEatsRepository(
     }
 
     suspend fun savePhoneAndPassword(phone: String, password: String): Result<Unit> {
+        localStore?.let { return it.savePhoneAndPassword(phone, password) }
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val path = "users/$uid"
         return try {
@@ -147,6 +159,7 @@ class AnshEatsRepository(
     }
 
     suspend fun verifyPhoneAndPassword(phone: String, password: String): Result<Boolean> {
+        localStore?.let { return it.verifyPhoneAndPassword(phone, password) }
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val path = "users/$uid"
         return try {
@@ -165,6 +178,7 @@ class AnshEatsRepository(
     }
 
     suspend fun updateLanguagePreference(langCode: String): Result<Unit> {
+        localStore?.let { return it.updateLanguagePreference(langCode) }
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val path = "users/$uid"
         return try {
@@ -184,6 +198,7 @@ class AnshEatsRepository(
     }
 
     suspend fun topUpAnshEatsMoney(amount: Double): Result<Unit> {
+        localStore?.let { return it.topUpAnshEatsMoney(amount) }
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val path = "users/$uid"
         return try {
@@ -206,6 +221,10 @@ class AnshEatsRepository(
     // --- Platform Config ---
 
     fun observePlatformConfig(): Flow<PlatformConfig> = flow {
+        localStore?.let { store ->
+            emitAll(store.observePlatformConfig())
+            return@flow
+        }
         val uid = requireUserId()
         val path = "appConfig/platform"
         emitAll(
@@ -220,6 +239,7 @@ class AnshEatsRepository(
     }
 
     suspend fun savePlatformConfig(config: PlatformConfig): Result<Unit> {
+        localStore?.let { return it.savePlatformConfig(config) }
         val path = "appConfig/platform"
         return try {
             requireUserId()
@@ -251,6 +271,10 @@ class AnshEatsRepository(
     // --- Restaurants & Menus ---
 
     fun observeApprovedRestaurants(): Flow<List<Restaurant>> = flow {
+        localStore?.let { store ->
+            emitAll(store.observeApprovedRestaurants())
+            return@flow
+        }
         val uid = requireUserId()
         val path = "restaurants"
         emitAll(
@@ -263,6 +287,10 @@ class AnshEatsRepository(
     }
 
     fun observePartnerRestaurants(ownerUid: String): Flow<List<Restaurant>> = flow {
+        localStore?.let { store ->
+            emitAll(store.observePartnerRestaurants(ownerUid))
+            return@flow
+        }
         val path = "restaurants"
         emitAll(
             db.collection("restaurants")
@@ -274,6 +302,10 @@ class AnshEatsRepository(
     }
 
     fun observeAllRestaurants(): Flow<List<Restaurant>> = flow {
+        localStore?.let { store ->
+            emitAll(store.observeAllRestaurants())
+            return@flow
+        }
         val uid = requireUserId()
         val path = "restaurants"
         emitAll(
@@ -299,6 +331,9 @@ class AnshEatsRepository(
         kycIfsc: String,
         kycShopPhotoUri: String
     ): Result<String> {
+        localStore?.let {
+            return it.submitRestaurantKyc(name, cuisine, description, address, lat, lng, phone, kycPan, kycFssai, kycGstin, kycBankAccount, kycIfsc, kycShopPhotoUri)
+        }
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val restaurantId = "rest_$uid"
         val path = "restaurants/$restaurantId"
@@ -360,6 +395,7 @@ class AnshEatsRepository(
     }
 
     suspend fun toggleRestaurantOpen(restaurantId: String, openStatus: Boolean): Result<Unit> {
+        localStore?.let { return it.toggleRestaurantOpen(restaurantId, openStatus) }
         val path = "restaurants/$restaurantId"
         return try {
             requireUserId()
@@ -376,6 +412,7 @@ class AnshEatsRepository(
     }
 
     suspend fun adminUpdateRestaurantKyc(restaurantId: String, kycStatus: String): Result<Unit> {
+        localStore?.let { return it.adminUpdateRestaurantKyc(restaurantId, kycStatus) }
         val path = "restaurants/$restaurantId"
         return try {
             requireUserId()
@@ -392,6 +429,10 @@ class AnshEatsRepository(
     }
 
     fun observeAvailableMenuItems(restaurantId: String): Flow<List<MenuItem>> = flow {
+        localStore?.let { store ->
+            emitAll(store.observeAvailableMenuItems(restaurantId))
+            return@flow
+        }
         val uid = requireUserId()
         val path = "restaurants/$restaurantId/menuItems"
         emitAll(
@@ -404,6 +445,10 @@ class AnshEatsRepository(
     }
 
     fun observePartnerMenuItems(restaurantId: String, ownerUid: String): Flow<List<MenuItem>> = flow {
+        localStore?.let { store ->
+            emitAll(store.observePartnerMenuItems(restaurantId, ownerUid))
+            return@flow
+        }
         val path = "restaurants/$restaurantId/menuItems"
         emitAll(
             db.collection("restaurants").document(restaurantId).collection("menuItems")
@@ -423,6 +468,7 @@ class AnshEatsRepository(
         veg: Boolean,
         prepMins: Long
     ): Result<Unit> {
+        localStore?.let { return it.addMenuItem(restaurantId, name, description, category, price, veg, prepMins) }
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val path = "restaurants/$restaurantId/menuItems"
         return try {
@@ -452,6 +498,7 @@ class AnshEatsRepository(
     }
 
     suspend fun toggleMenuItemAvailability(restaurantId: String, itemId: String, available: Boolean): Result<Unit> {
+        localStore?.let { return it.toggleMenuItemAvailability(itemId, available) }
         val path = "restaurants/$restaurantId/menuItems/$itemId"
         return try {
             requireUserId()
@@ -470,6 +517,10 @@ class AnshEatsRepository(
     // --- Delivery Partners & Gigs ---
 
     fun observeDeliveryPartner(driverUid: String): Flow<DeliveryPartner?> = flow {
+        localStore?.let { store ->
+            emitAll(store.observeDeliveryPartner(driverUid))
+            return@flow
+        }
         val path = "deliveryPartners/$driverUid"
         emitAll(
             db.collection("deliveryPartners").document(driverUid)
@@ -480,6 +531,10 @@ class AnshEatsRepository(
     }
 
     fun observeAllDeliveryPartners(): Flow<List<DeliveryPartner>> = flow {
+        localStore?.let { store ->
+            emitAll(store.observeAllDeliveryPartners())
+            return@flow
+        }
         val uid = requireUserId()
         val path = "deliveryPartners"
         emitAll(
@@ -501,6 +556,9 @@ class AnshEatsRepository(
         kycBankUpi: String,
         kycPhotoUri: String
     ): Result<Unit> {
+        localStore?.let {
+            return it.submitDeliveryKyc(fullName, phone, vehicleType, vehicleNumber, kycAadhaar, kycLicense, kycRcNumber, kycBankUpi, kycPhotoUri)
+        }
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val path = "deliveryPartners/$uid"
         return try {
@@ -560,6 +618,7 @@ class AnshEatsRepository(
     }
 
     suspend fun adminUpdateDeliveryKyc(driverUid: String, kycStatus: String): Result<Unit> {
+        localStore?.let { return it.adminUpdateDeliveryKyc(driverUid, kycStatus) }
         val path = "deliveryPartners/$driverUid"
         return try {
             requireUserId()
@@ -576,6 +635,10 @@ class AnshEatsRepository(
     }
 
     fun observeDriverGigs(driverUid: String): Flow<List<GigBooking>> = flow {
+        localStore?.let { store ->
+            emitAll(store.observeDriverGigs(driverUid))
+            return@flow
+        }
         val path = "deliveryPartners/$driverUid/gigs"
         emitAll(
             db.collection("deliveryPartners").document(driverUid).collection("gigs")
@@ -593,6 +656,7 @@ class AnshEatsRepository(
         endEpochMs: Long,
         nightFareEligible: Boolean
     ): Result<Unit> {
+        localStore?.let { return it.bookGigSlot(slotLabel, dateKey, startHourIst, endHourIst, endEpochMs, nightFareEligible) }
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val gigId = "gig_${dateKey}_${startHourIst}_${endHourIst}".replace("-", "_")
         val path = "deliveryPartners/$uid/gigs/$gigId"
@@ -630,6 +694,7 @@ class AnshEatsRepository(
     }
 
     suspend fun setDriverOnlineStatus(online: Boolean): Result<Unit> {
+        localStore?.let { return it.setDriverOnlineStatus(online) }
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val path = "deliveryPartners/$uid"
         return try {
@@ -649,6 +714,7 @@ class AnshEatsRepository(
     }
 
     suspend fun updateDriverTelemetry(lat: Double, lng: Double, heading: Double): Result<Unit> {
+        localStore?.let { return it.updateDriverTelemetry(lat, lng, heading) }
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val path = "deliveryPartners/$uid"
         return try {
@@ -684,6 +750,9 @@ class AnshEatsRepository(
         utrReference: String,
         config: PlatformConfig
     ): Result<String> {
+        localStore?.let {
+            return it.placeOrder(restaurant, customerName, customerAddress, customerLat, customerLng, itemsSummary, itemTotal, donateFee, paymentMethod, utrReference, config)
+        }
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val orderId = "ord_${UUID.randomUUID().toString().take(12).replace("-", "")}"
         val path = "orders/$orderId"
@@ -775,6 +844,10 @@ class AnshEatsRepository(
     }
 
     fun observeCustomerOrders(uid: String): Flow<List<Order>> = flow {
+        localStore?.let { store ->
+            emitAll(store.observeCustomerOrders(uid))
+            return@flow
+        }
         val path = "orders"
         emitAll(
             db.collection("orders")
@@ -789,6 +862,10 @@ class AnshEatsRepository(
     }
 
     fun observeRestaurantOrders(ownerUid: String): Flow<List<Order>> = flow {
+        localStore?.let { store ->
+            emitAll(store.observeRestaurantOrders(ownerUid))
+            return@flow
+        }
         val path = "orders"
         emitAll(
             db.collection("orders")
@@ -803,6 +880,10 @@ class AnshEatsRepository(
     }
 
     fun observeAvailableOrdersForDriver(): Flow<List<Order>> = flow {
+        localStore?.let { store ->
+            emitAll(store.observeAvailableOrdersForDriver())
+            return@flow
+        }
         val uid = requireUserId()
         val path = "orders"
         emitAll(
@@ -819,6 +900,10 @@ class AnshEatsRepository(
     }
 
     fun observeDriverOrders(driverUid: String): Flow<List<Order>> = flow {
+        localStore?.let { store ->
+            emitAll(store.observeDriverOrders(driverUid))
+            return@flow
+        }
         val path = "orders"
         emitAll(
             db.collection("orders")
@@ -833,6 +918,10 @@ class AnshEatsRepository(
     }
 
     fun observeAllOrders(): Flow<List<Order>> = flow {
+        localStore?.let { store ->
+            emitAll(store.observeAllOrders())
+            return@flow
+        }
         val uid = requireUserId()
         val path = "orders"
         emitAll(
@@ -847,6 +936,7 @@ class AnshEatsRepository(
     }
 
     suspend fun updateOrderStatus(order: Order, newStatus: String, timelineLabel: String): Result<Unit> {
+        localStore?.let { return it.updateOrderStatus(order, newStatus, timelineLabel) }
         val path = "orders/${order.id}"
         return try {
             requireUserId()
@@ -872,6 +962,7 @@ class AnshEatsRepository(
     }
 
     suspend fun claimOrderAsDriver(order: Order, partner: DeliveryPartner): Result<Unit> {
+        localStore?.let { return it.claimOrderAsDriver(order, partner) }
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val path = "orders/${order.id}"
         return try {
@@ -906,6 +997,7 @@ class AnshEatsRepository(
     }
 
     suspend fun verifyPickupOtpAndPickOrder(order: Order, enteredOtp: String): Result<Unit> {
+        localStore?.let { return it.verifyPickupOtpAndPickOrder(order, enteredOtp) }
         val path = "orders/${order.id}"
         return try {
             requireUserId()
@@ -932,6 +1024,7 @@ class AnshEatsRepository(
     }
 
     suspend fun completeOrderDelivery(order: Order): Result<Unit> {
+        localStore?.let { return it.completeOrderDelivery(order) }
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val path = "orders/${order.id}"
         return try {
@@ -974,6 +1067,7 @@ class AnshEatsRepository(
         heading: Double,
         drivingMode: String
     ): Result<Unit> {
+        localStore?.let { return it.updateOrderLiveCoordinates(orderId, lat, lng, heading, drivingMode) }
         val path = "orders/$orderId"
         return try {
             requireUserId()
@@ -996,6 +1090,7 @@ class AnshEatsRepository(
     }
 
     suspend fun verifyManualPayment(orderId: String, status: String): Result<Unit> {
+        localStore?.let { return it.verifyManualPayment(orderId, status) }
         val path = "orders/$orderId"
         return try {
             requireUserId()
@@ -1014,6 +1109,10 @@ class AnshEatsRepository(
     // --- Support Tickets ---
 
     fun observeMyTickets(uid: String): Flow<List<SupportTicket>> = flow {
+        localStore?.let { store ->
+            emitAll(store.observeMyTickets(uid))
+            return@flow
+        }
         val path = "supportTickets"
         emitAll(
             db.collection("supportTickets")
@@ -1028,6 +1127,10 @@ class AnshEatsRepository(
     }
 
     fun observeAllTickets(): Flow<List<SupportTicket>> = flow {
+        localStore?.let { store ->
+            emitAll(store.observeAllTickets())
+            return@flow
+        }
         val uid = requireUserId()
         val path = "supportTickets"
         emitAll(
@@ -1050,6 +1153,7 @@ class AnshEatsRepository(
         message: String,
         supportChannel: String
     ): Result<Unit> {
+        localStore?.let { return it.createSupportTicket(userName, userPhone, appRole, orderId, subject, message, supportChannel) }
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val path = "supportTickets"
         return try {
@@ -1079,6 +1183,7 @@ class AnshEatsRepository(
     }
 
     suspend fun adminReplyTicket(ticketId: String, status: String, reply: String): Result<Unit> {
+        localStore?.let { return it.adminReplyTicket(ticketId, status, reply) }
         val path = "supportTickets/$ticketId"
         return try {
             requireUserId()
@@ -1101,6 +1206,10 @@ class AnshEatsRepository(
     // --- Withdrawals ---
 
     fun observeMyWithdrawals(uid: String): Flow<List<WithdrawalRequest>> = flow {
+        localStore?.let { store ->
+            emitAll(store.observeMyWithdrawals(uid))
+            return@flow
+        }
         val path = "withdrawals"
         emitAll(
             db.collection("withdrawals")
@@ -1115,6 +1224,10 @@ class AnshEatsRepository(
     }
 
     fun observeAllWithdrawals(): Flow<List<WithdrawalRequest>> = flow {
+        localStore?.let { store ->
+            emitAll(store.observeAllWithdrawals())
+            return@flow
+        }
         val uid = requireUserId()
         val path = "withdrawals"
         emitAll(
@@ -1135,6 +1248,7 @@ class AnshEatsRepository(
         nightFareAmount: Double,
         upiOrBank: String
     ): Result<Unit> {
+        localStore?.let { return it.requestWithdrawal(role, amount, kmBonusAmount, nightFareAmount, upiOrBank) }
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val path = "withdrawals"
         return try {
@@ -1173,6 +1287,7 @@ class AnshEatsRepository(
     }
 
     suspend fun adminUpdateWithdrawal(id: String, status: String): Result<Unit> {
+        localStore?.let { return it.adminUpdateWithdrawal(id, status) }
         val path = "withdrawals/$id"
         return try {
             requireUserId()
@@ -1191,6 +1306,10 @@ class AnshEatsRepository(
     // --- Admin User Management ---
 
     fun observeAllUsers(): Flow<List<UserProfile>> = flow {
+        localStore?.let { store ->
+            emitAll(store.observeAllUsers())
+            return@flow
+        }
         val uid = requireUserId()
         val path = "users"
         emitAll(
@@ -1209,6 +1328,7 @@ class AnshEatsRepository(
         walletBalance: Double,
         accountStatus: String
     ): Result<Unit> {
+        localStore?.let { return it.adminUpdateUser(targetUid, displayName, phone, role, walletBalance, accountStatus) }
         val path = "users/$targetUid"
         return try {
             requireUserId()
@@ -1259,6 +1379,10 @@ class AnshEatsRepository(
     }
 
     fun observeMyCallAnalytics(uid: String): Flow<List<CallAnalytics>> = flow {
+        localStore?.let { store ->
+            emitAll(store.observeMyCallAnalytics(uid))
+            return@flow
+        }
         val path = "callAnalytics"
         emitAll(
             db.collection("callAnalytics")
@@ -1273,6 +1397,10 @@ class AnshEatsRepository(
     }
 
     fun observeAllCallAnalytics(): Flow<List<CallAnalytics>> = flow {
+        localStore?.let { store ->
+            emitAll(store.observeAllCallAnalytics())
+            return@flow
+        }
         val uid = requireUserId()
         val path = "callAnalytics"
         emitAll(
