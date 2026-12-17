@@ -60,6 +60,7 @@ fun handleFirestoreError(exception: Throwable, operationType: OperationType, pat
 object FirebaseBootstrap {
     @Volatile
     private var initialized = false
+    private const val PREFS_NAME = "ansheats_firebase_runtime"
 
     fun ensureInitialized(
         context: Context,
@@ -69,35 +70,121 @@ object FirebaseBootstrap {
         senderId: String = "",
         storageBucket: String = ""
     ) {
-        if (initialized) return
+        if (initialized && isFirebaseReady(context)) return
         val appContext = context.applicationContext
-        if (FirebaseApp.getApps(appContext).isNotEmpty()) {
-            initialized = true
-            return
+        try {
+            if (FirebaseApp.getApps(appContext).isNotEmpty()) {
+                initialized = true
+                return
+            }
+            val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val resolvedKey = apiKey.ifBlank { prefs.getString("apiKey", "") ?: "" }
+            val resolvedAppId = appId.ifBlank { prefs.getString("appId", "") ?: "" }
+            val resolvedProject = projectId.ifBlank { prefs.getString("projectId", "") ?: "" }
+            val resolvedSender = senderId.ifBlank { prefs.getString("senderId", "") ?: "" }
+            val resolvedBucket = storageBucket.ifBlank { prefs.getString("storageBucket", "") ?: "" }
+
+            if (resolvedKey.isNotBlank() && resolvedAppId.isNotBlank() && resolvedProject.isNotBlank()) {
+                val optionsBuilder = FirebaseOptions.Builder()
+                    .setApiKey(resolvedKey)
+                    .setApplicationId(resolvedAppId)
+                    .setProjectId(resolvedProject)
+                if (resolvedSender.isNotBlank()) optionsBuilder.setGcmSenderId(resolvedSender)
+                if (resolvedBucket.isNotBlank()) optionsBuilder.setStorageBucket(resolvedBucket)
+                FirebaseApp.initializeApp(appContext, optionsBuilder.build())
+                initialized = true
+            }
+        } catch (t: Throwable) {
+            Log.e("FirebaseBootstrap", "Safe init fallback: ${t.message}", t)
         }
-        if (apiKey.isNotBlank() && appId.isNotBlank() && projectId.isNotBlank()) {
-            val options = FirebaseOptions.Builder()
-                .setApiKey(apiKey)
-                .setApplicationId(appId)
-                .setProjectId(projectId)
-                .setGcmSenderId(senderId)
-                .setStorageBucket(storageBucket)
-                .build()
-            FirebaseApp.initializeApp(appContext, options)
+    }
+
+    fun isFirebaseReady(context: Context): Boolean {
+        return try {
+            FirebaseApp.getApps(context.applicationContext).isNotEmpty()
+        } catch (_: Throwable) {
+            false
         }
-        initialized = true
     }
 
     fun readStringRes(context: Context, name: String, fallback: String = ""): String {
-        val resId = context.resources.getIdentifier(name, "string", context.packageName)
-        return if (resId != 0) context.getString(resId) else fallback
+        return try {
+            val resId = context.resources.getIdentifier(name, "string", context.packageName)
+            val value = if (resId != 0) context.getString(resId) else ""
+            value.ifBlank { fallback }
+        } catch (_: Throwable) {
+            fallback
+        }
+    }
+
+    fun readWebClientId(context: Context): String {
+        val fromRes = readStringRes(context, "default_web_client_id", "")
+        if (fromRes.isNotBlank()) return fromRes
+        return context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString("webClientId", "") ?: ""
+    }
+
+    fun getFirestore(context: Context): FirebaseFirestore {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val fromRes = readStringRes(context, "firestore_database_id", "")
+        val dbId = fromRes.ifBlank { prefs.getString("databaseId", "") ?: "" }
+        return if (dbId.isNotBlank() && dbId != "(default)") {
+            FirebaseFirestore.getInstance(dbId)
+        } else {
+            FirebaseFirestore.getInstance()
+        }
+    }
+
+    fun saveRuntimeConfigFromJson(context: Context, jsonText: String, databaseId: String = ""): Result<Unit> {
+        return try {
+            val root = JSONObject(jsonText.trim())
+            val info = root.getJSONObject("project_info")
+            val projectId = info.getString("project_id")
+            val senderId = info.optString("project_number", "")
+            val bucket = info.optString("storage_bucket", "")
+            val client = root.getJSONArray("client").getJSONObject(0)
+            val appId = client.getJSONObject("client_info").getString("mobilesdk_app_id")
+            val apiKey = client.getJSONArray("api_key").getJSONObject(0).getString("current_key")
+            var webClientId = ""
+            val oauths = client.optJSONArray("oauth_client")
+            if (oauths != null) {
+                for (i in 0 until oauths.length()) {
+                    val o = oauths.getJSONObject(i)
+                    if (o.optInt("client_type") == 3) {
+                        webClientId = o.optString("client_id", "")
+                        break
+                    }
+                }
+            }
+            val appContext = context.applicationContext
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putString("apiKey", apiKey)
+                .putString("appId", appId)
+                .putString("projectId", projectId)
+                .putString("senderId", senderId)
+                .putString("storageBucket", bucket)
+                .putString("webClientId", webClientId)
+                .apply {
+                    if (databaseId.isNotBlank()) putString("databaseId", databaseId.trim())
+                }
+                .apply()
+            ensureInitialized(appContext, apiKey, appId, projectId, senderId, bucket)
+            if (isFirebaseReady(appContext)) Result.success(Unit)
+            else Result.failure(IllegalStateException("Could not initialize FirebaseApp from JSON"))
+        } catch (t: Throwable) {
+            Result.failure(IllegalArgumentException("Invalid google-services.json: ${t.localizedMessage ?: "parse error"}"))
+        }
     }
 }
 
 object FirebaseFirestoreProvider {
     fun get(databaseId: String): FirebaseFirestore {
-        require(databaseId.isNotBlank()) { "firestore_database_id must not be blank" }
-        return FirebaseFirestore.getInstance(databaseId)
+        return if (databaseId.isNotBlank() && databaseId != "(default)") {
+            FirebaseFirestore.getInstance(databaseId)
+        } else {
+            FirebaseFirestore.getInstance()
+        }
     }
 }
 

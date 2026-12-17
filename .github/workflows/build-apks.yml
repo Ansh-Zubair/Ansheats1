@@ -62,14 +62,10 @@ jobs:
       - name: Collect 4 APKs into src/
         run: |
           mkdir -p src
-          if [ -f app/google-services.json ] || [ ! -f src/AnshEats-customer.apk ]; then
-            cp app/build/outputs/apk/debug/app-debug.apk src/AnshEats-customer.apk
-            cp partner/build/outputs/apk/debug/partner-debug.apk src/AnshEats-partner.apk
-            cp delivery/build/outputs/apk/debug/delivery-debug.apk src/AnshEats-delivery.apk
-            cp admin/build/outputs/apk/debug/admin-debug.apk src/AnshEats-admin.apk
-          else
-            echo "Keeping existing Firebase-configured APKs in src/."
-          fi
+          cp app/build/outputs/apk/debug/app-debug.apk src/AnshEats-customer.apk
+          cp partner/build/outputs/apk/debug/partner-debug.apk src/AnshEats-partner.apk
+          cp delivery/build/outputs/apk/debug/delivery-debug.apk src/AnshEats-delivery.apk
+          cp admin/build/outputs/apk/debug/admin-debug.apk src/AnshEats-admin.apk
           ls -lh src/
 
       - name: Commit Built APKs into src/ on Repository

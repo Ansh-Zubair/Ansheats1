@@ -99,29 +99,39 @@ fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
 
 fun attemptAutoSignIn(
     context: Context,
-    credentialManager: CredentialManager,
+    credentialManager: CredentialManager?,
     clientId: String,
     onAuthSuccess: () -> Unit,
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope
 ) {
-    if (Firebase.auth.currentUser != null) {
-        onAuthSuccess()
+    if (credentialManager == null || clientId.isBlank()) {
+        onUnauthenticated()
+        return
+    }
+    try {
+        if (Firebase.auth.currentUser != null) {
+            onAuthSuccess()
+            return
+        }
+    } catch (_: Throwable) {
+        onUnauthenticated()
         return
     }
     val activity = context.findActivity() ?: run {
         onUnauthenticated()
         return
     }
-    if (clientId.isBlank()) {
+    val googleIdOption = try {
+        GetGoogleIdOption.Builder()
+            .setFilterByAuthorizedAccounts(true)
+            .setServerClientId(clientId)
+            .setAutoSelectEnabled(true)
+            .build()
+    } catch (_: Throwable) {
         onUnauthenticated()
         return
     }
-    val googleIdOption = GetGoogleIdOption.Builder()
-        .setFilterByAuthorizedAccounts(true)
-        .setServerClientId(clientId)
-        .setAutoSelectEnabled(true)
-        .build()
     val request = GetCredentialRequest.Builder()
         .addCredentialOption(googleIdOption)
         .build()
@@ -137,7 +147,7 @@ fun attemptAutoSignIn(
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             onUnauthenticated()
         }
     }
@@ -145,7 +155,7 @@ fun attemptAutoSignIn(
 
 fun onGoogleSignInClicked(
     context: Context,
-    credentialManager: CredentialManager,
+    credentialManager: CredentialManager?,
     clientId: String,
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
@@ -154,6 +164,10 @@ fun onGoogleSignInClicked(
 ) {
     val activity = context.findActivity() ?: run {
         onAuthError("Unable to launch Google Sign-In without an Activity context")
+        return
+    }
+    if (credentialManager == null) {
+        onAuthError("Google Credential Manager is unavailable on this device. Update Google Play Services.")
         return
     }
     if (clientId.isBlank()) {
@@ -177,7 +191,7 @@ fun onGoogleSignInClicked(
             onAuthCancelled()
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e("Auth", "Google Sign-In failed", e)
             onAuthError(e.localizedMessage ?: "Sign in failed")
         }
@@ -213,7 +227,14 @@ fun AnshEatsAuthScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        try {
+            CredentialManager.create(context)
+        } catch (t: Throwable) {
+            Log.w("Auth", "CredentialManager unavailable: ${t.message}")
+            null
+        }
+    }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -508,6 +529,90 @@ fun PhonePasswordSecurityScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("Switch Google Account")
+            }
+        }
+    }
+}
+
+@Composable
+fun FirebaseSetupPendingScreen(
+    appTitle: String,
+    heroImageRes: Int,
+    onConfigured: () -> Unit
+) {
+    val context = LocalContext.current
+    var jsonInput by remember { mutableStateOf("") }
+    var dbIdInput by remember {
+        mutableStateOf(
+            com.ansheats.core.data.FirebaseBootstrap.readStringRes(context, "firestore_database_id", "")
+        )
+    }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .safeDrawingPadding(),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 520.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Image(
+                painter = painterResource(id = heroImageRes),
+                contentDescription = appTitle,
+                modifier = Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(20.dp)),
+                contentScale = ContentScale.Crop
+            )
+            Text(appTitle, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "This APK was compiled without app/google-services.json. Either install the pre-configured APK from AI Studio's src/ folder, or paste your Firebase google-services.json below to activate immediately.",
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(14.dp)
+                )
+            }
+            OutlinedTextField(
+                value = dbIdInput,
+                onValueChange = { dbIdInput = it },
+                label = { Text("Firestore Database ID (optional)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = jsonInput,
+                onValueChange = { jsonInput = it },
+                label = { Text("Paste google-services.json") },
+                minLines = 4,
+                maxLines = 8,
+                modifier = Modifier.fillMaxWidth()
+            )
+            error?.let {
+                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            }
+            Button(
+                onClick = {
+                    error = null
+                    com.ansheats.core.data.FirebaseBootstrap
+                        .saveRuntimeConfigFromJson(context, jsonInput, dbIdInput)
+                        .onSuccess { onConfigured() }
+                        .onFailure { error = it.localizedMessage ?: "Invalid JSON" }
+                },
+                modifier = Modifier.fillMaxWidth().height(50.dp)
+            ) {
+                Text("Activate Firebase & Launch $appTitle")
             }
         }
     }

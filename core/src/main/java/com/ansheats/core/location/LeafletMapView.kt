@@ -106,7 +106,11 @@ fun rememberDeviceGpsState(active: Boolean = true): Pair<DeviceGpsState, () -> U
         if (!active || !permissionGranted) {
             onDispose {}
         } else {
-            val client = LocationServices.getFusedLocationProviderClient(context)
+            val client = try {
+                LocationServices.getFusedLocationProviderClient(context)
+            } catch (_: Throwable) {
+                null
+            }
             val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 3000L)
                 .setMinUpdateIntervalMillis(1500L)
                 .build()
@@ -123,7 +127,7 @@ fun rememberDeviceGpsState(active: Boolean = true): Pair<DeviceGpsState, () -> U
                 }
             }
             try {
-                client.lastLocation.addOnSuccessListener { loc ->
+                client?.lastLocation?.addOnSuccessListener { loc ->
                     if (loc != null) {
                         gpsState = DeviceGpsState(
                             lat = loc.latitude,
@@ -134,11 +138,14 @@ fun rememberDeviceGpsState(active: Boolean = true): Pair<DeviceGpsState, () -> U
                         )
                     }
                 }
-                client.requestLocationUpdates(request, callback, Looper.getMainLooper())
-            } catch (_: SecurityException) {
+                client?.requestLocationUpdates(request, callback, Looper.getMainLooper())
+            } catch (_: Throwable) {
             }
             onDispose {
-                client.removeLocationUpdates(callback)
+                try {
+                    client?.removeLocationUpdates(callback)
+                } catch (_: Throwable) {
+                }
             }
         }
     }

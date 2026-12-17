@@ -83,6 +83,11 @@ android {
     compose = true
     resValues = true
   }
+  packaging {
+    jniLibs {
+      useLegacyPackaging = true
+    }
+  }
 }
 
 dependencies {
