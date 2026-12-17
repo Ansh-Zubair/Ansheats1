@@ -18,6 +18,7 @@ import com.ansheats.core.R as CoreR
 import com.ansheats.core.auth.AnshEatsAuthScreen
 import com.ansheats.core.auth.authStateFlow
 import com.ansheats.core.data.AnshEatsRepository
+import com.ansheats.core.data.FirebaseBootstrap
 import com.ansheats.core.i18n.LanguageManager
 import com.ansheats.core.theme.AnshEatsTheme
 import com.ansheats.core.theme.AppBrandVariant
@@ -44,7 +45,9 @@ private fun CustomerRootNavigation() {
     val context = LocalContext.current
     val auth = remember { Firebase.auth }
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
-    val webClientId = remember(context) { context.getString(R.string.default_web_client_id) }
+    val webClientId = remember(context) {
+        FirebaseBootstrap.readStringRes(context, "default_web_client_id")
+    }
 
     val user = currentUser
     if (user == null) {
@@ -62,13 +65,16 @@ private fun CustomerRootNavigation() {
                 factory = viewModelFactory {
                     initializer {
                         val app = checkNotNull(this[APPLICATION_KEY])
-                        val db = FirebaseFirestore.getInstance(app.getString(R.string.firestore_database_id))
+                        val dbId = FirebaseBootstrap.readStringRes(app, "firestore_database_id", "(default)")
+                        val db = FirebaseFirestore.getInstance(dbId)
                         CustomerViewModel(AnshEatsRepository(db), user.uid)
                     }
                 }
             )
             val db = remember(context) {
-                FirebaseFirestore.getInstance(context.getString(R.string.firestore_database_id))
+                FirebaseFirestore.getInstance(
+                    FirebaseBootstrap.readStringRes(context, "firestore_database_id", "(default)")
+                )
             }
             val langMgr = remember(context) { LanguageManager(context.applicationContext) }
             CustomerAppScreen(viewModel = vm, db = db, languageManager = langMgr)

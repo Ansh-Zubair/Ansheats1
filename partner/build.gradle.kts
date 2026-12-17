@@ -36,12 +36,23 @@ android {
       resValue("string", "google_app_id", clientInfo["mobilesdk_app_id"].toString())
       resValue("string", "google_api_key", apiKeys.first()["current_key"].toString())
       resValue("string", "default_web_client_id", webClient)
+    } else {
+      resValue("string", "project_id", "")
+      resValue("string", "gcm_defaultSenderId", "")
+      resValue("string", "google_storage_bucket", "")
+      resValue("string", "google_app_id", "")
+      resValue("string", "google_api_key", "")
+      resValue("string", "default_web_client_id", "")
     }
     if (cfgFile.exists()) {
       val match = Regex("""<string name="firestore_database_id"[^>]*>([^<]+)</string>""").find(cfgFile.readText())
       if (match != null) {
         resValue("string", "firestore_database_id", match.groupValues[1])
+      } else {
+        resValue("string", "firestore_database_id", "(default)")
       }
+    } else {
+      resValue("string", "firestore_database_id", "(default)")
     }
   }
 

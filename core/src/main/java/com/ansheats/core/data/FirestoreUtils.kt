@@ -87,6 +87,11 @@ object FirebaseBootstrap {
         }
         initialized = true
     }
+
+    fun readStringRes(context: Context, name: String, fallback: String = ""): String {
+        val resId = context.resources.getIdentifier(name, "string", context.packageName)
+        return if (resId != 0) context.getString(resId) else fallback
+    }
 }
 
 object FirebaseFirestoreProvider {

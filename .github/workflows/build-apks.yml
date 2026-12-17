@@ -41,6 +41,18 @@ jobs:
           fi
           ls -lh debug.keystore
 
+      - name: Restore google-services.json from Secret (if configured)
+        env:
+          GS_SECRET: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ ! -f app/google-services.json ] && [ -n "$GS_SECRET" ]; then
+            if echo "$GS_SECRET" | grep -q '{'; then
+              printf '%s' "$GS_SECRET" > app/google-services.json
+            else
+              printf '%s' "$GS_SECRET" | base64 -d > app/google-services.json
+            fi
+          fi
+
       - name: Grant Gradle Wrapper Execute Permission
         run: chmod +x gradlew
 
@@ -50,10 +62,14 @@ jobs:
       - name: Collect 4 APKs into src/
         run: |
           mkdir -p src
-          cp app/build/outputs/apk/debug/app-debug.apk src/AnshEats-customer.apk
-          cp partner/build/outputs/apk/debug/partner-debug.apk src/AnshEats-partner.apk
-          cp delivery/build/outputs/apk/debug/delivery-debug.apk src/AnshEats-delivery.apk
-          cp admin/build/outputs/apk/debug/admin-debug.apk src/AnshEats-admin.apk
+          if [ -f app/google-services.json ] || [ ! -f src/AnshEats-customer.apk ]; then
+            cp app/build/outputs/apk/debug/app-debug.apk src/AnshEats-customer.apk
+            cp partner/build/outputs/apk/debug/partner-debug.apk src/AnshEats-partner.apk
+            cp delivery/build/outputs/apk/debug/delivery-debug.apk src/AnshEats-delivery.apk
+            cp admin/build/outputs/apk/debug/admin-debug.apk src/AnshEats-admin.apk
+          else
+            echo "Keeping existing Firebase-configured APKs in src/."
+          fi
           ls -lh src/
 
       - name: Commit Built APKs into src/ on Repository
