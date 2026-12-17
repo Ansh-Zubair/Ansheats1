@@ -178,7 +178,7 @@ fun onGoogleSignInClicked(
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
-    onAuthCancelled: () -> Unit = {}
+    onAuthCancelled: (String) -> Unit = {}
 ) {
     val activity = context.findActivity() ?: run {
         onAuthError("Unable to launch Google Sign-In without an Activity context")
@@ -200,8 +200,10 @@ fun onGoogleSignInClicked(
                 val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
                 val req = GetCredentialRequest.Builder().addCredentialOption(signInOption).build()
                 credentialManager.getCredential(activity, req).credential
-            } catch (noCred: NoCredentialException) {
-                Log.w("Auth", "GetSignInWithGoogleOption returned NoCredential, falling back to GetGoogleIdOption", noCred)
+            } catch (cancelled: GetCredentialCancellationException) {
+                throw cancelled
+            } catch (credErr: androidx.credentials.exceptions.GetCredentialException) {
+                Log.w("Auth", "GetSignInWithGoogleOption failed (${credErr.javaClass.simpleName}), falling back to GetGoogleIdOption", credErr)
                 val fallbackOpt = GetGoogleIdOption.Builder()
                     .setFilterByAuthorizedAccounts(false)
                     .setServerClientId(clientId)
@@ -236,7 +238,11 @@ fun onGoogleSignInClicked(
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In cancelled: ${e.message}", e)
-            onAuthCancelled()
+            onAuthCancelled(
+                "Sign-in cancelled or blocked by Google Play Services for ${context.packageName}. " +
+                    "If you selected an account and it didn't proceed, register ${context.packageName} with SHA-1 " +
+                    "42:E6:7E:58:4F:5C:15:0D:56:B9:6E:11:D9:B3:0C:40:89:69:0D:00 in Firebase Console → Project Settings."
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -301,6 +307,7 @@ fun AnshEatsAuthScreen(
     var isLoading by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var autoSignInJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     // Email + 6-digit OTP + Password Signup State
     var emailStep by remember { mutableIntStateOf(1) } // 1 = Email, 2 = 6-digit OTP, 3 = Password, 4 = Done!
@@ -313,14 +320,16 @@ fun AnshEatsAuthScreen(
 
     LaunchedEffect(webClientId) {
         if (!isLoading) {
-            attemptAutoSignIn(
-                context = context,
-                credentialManager = credentialManager,
-                clientId = webClientId,
-                onAuthSuccess = onAuthSuccess,
-                onUnauthenticated = {},
-                scope = scope
-            )
+            autoSignInJob = scope.launch {
+                attemptAutoSignIn(
+                    context = context,
+                    credentialManager = credentialManager,
+                    clientId = webClientId,
+                    onAuthSuccess = onAuthSuccess,
+                    onUnauthenticated = {},
+                    scope = this
+                )
+            }
         }
     }
 
@@ -423,6 +432,7 @@ fun AnshEatsAuthScreen(
                         Spacer(modifier = Modifier.height(16.dp))
                         Button(
                             onClick = {
+                                autoSignInJob?.cancel()
                                 errorMessage = null
                                 statusText = null
                                 isLoading = true
@@ -441,9 +451,10 @@ fun AnshEatsAuthScreen(
                                         errorMessage = msg
                                     },
                                     scope = scope,
-                                    onAuthCancelled = {
+                                    onAuthCancelled = { msg ->
                                         isLoading = false
                                         statusText = null
+                                        errorMessage = msg
                                     }
                                 )
                             },
@@ -655,6 +666,7 @@ fun AnshEatsAuthScreen(
                                 }
                                 Button(
                                     onClick = {
+                                        autoSignInJob?.cancel()
                                         errorMessage = null
                                         isLoading = true
                                         onGoogleSignInClicked(
@@ -671,7 +683,10 @@ fun AnshEatsAuthScreen(
                                                 emailFeedback = msg
                                             },
                                             scope = scope,
-                                            onAuthCancelled = { isLoading = false }
+                                            onAuthCancelled = { msg ->
+                                                isLoading = false
+                                                emailFeedback = msg
+                                            }
                                         )
                                     },
                                     enabled = !isLoading,
