@@ -62,17 +62,18 @@ private fun PartnerRootNavigation() {
     }
 
     val auth = remember { Firebase.auth }
+    var authRefreshTick by remember { mutableStateOf(0) }
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
     val webClientId = remember(context) { FirebaseBootstrap.readWebClientId(context) }
 
-    val user = currentUser
+    val user = currentUser ?: remember(authRefreshTick) { runCatching { auth.currentUser }.getOrNull() }
     if (user == null) {
         AnshEatsAuthScreen(
             appTitle = "AnshEats Partner",
             appSubtitle = "Manage kitchen orders, Pickup OTP, menu & FSSAI/PAN KYC",
             heroImageRes = CoreR.drawable.img_partner_kitchen,
             webClientId = webClientId,
-            onAuthSuccess = {}
+            onAuthSuccess = { authRefreshTick++ }
         )
     } else {
         key(user.uid) {

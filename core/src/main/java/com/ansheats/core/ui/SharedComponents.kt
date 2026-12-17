@@ -71,13 +71,22 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-fun AnshEatsLoadingScreen(title: String = "AnshEats", subtitle: String = "Syncing live kitchens & telemetry...") {
+fun AnshEatsLoadingScreen(
+    title: String = "AnshEats",
+    subtitle: String = "Syncing live kitchens & telemetry...",
+    onSignOut: (() -> Unit)? = null
+) {
     val pulse by rememberInfiniteTransition(label = "logo_pulse").animateFloat(
         initialValue = 0.94f,
         targetValue = 1.06f,
         animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
         label = "scale"
     )
+    var showEscape by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(5_000L)
+        showEscape = true
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -99,6 +108,52 @@ fun AnshEatsLoadingScreen(title: String = "AnshEats", subtitle: String = "Syncin
             Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(16.dp))
             LinearProgressIndicator(modifier = Modifier.width(180.dp))
+            if (showEscape && onSignOut != null) {
+                Spacer(Modifier.height(20.dp))
+                OutlinedButton(onClick = onSignOut) {
+                    Text("Taking too long? Switch Account")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AnshEatsProfileErrorScreen(
+    title: String,
+    errorMessage: String,
+    onRetry: () -> Unit,
+    onSignOut: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(
+                    text = errorMessage,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error
+                )
+                Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
+                    Text("Retry Connection")
+                }
+                OutlinedButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth()) {
+                    Text("Switch Google Account")
+                }
+            }
         }
     }
 }

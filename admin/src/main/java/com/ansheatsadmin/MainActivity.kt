@@ -62,17 +62,18 @@ private fun AdminRootNavigation() {
     }
 
     val auth = remember { Firebase.auth }
+    var authRefreshTick by remember { mutableStateOf(0) }
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
     val webClientId = remember(context) { FirebaseBootstrap.readWebClientId(context) }
 
-    val user = currentUser
+    val user = currentUser ?: remember(authRefreshTick) { runCatching { auth.currentUser }.getOrNull() }
     if (user == null) {
         AnshEatsAuthScreen(
             appTitle = "AnshEats Admin",
             appSubtitle = "God-Mode Database, KYC Approvals, Users, Orders & Support Desk",
             heroImageRes = CoreR.drawable.img_hero_food_banner,
             webClientId = webClientId,
-            onAuthSuccess = {}
+            onAuthSuccess = { authRefreshTick++ }
         )
     } else {
         key(user.uid) {

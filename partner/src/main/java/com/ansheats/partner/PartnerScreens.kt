@@ -100,6 +100,7 @@ import com.ansheats.core.model.UiState
 import com.ansheats.core.theme.AnshEmerald
 import com.ansheats.core.theme.MonoFontFamily
 import com.ansheats.core.ui.AnshEatsLoadingScreen
+import com.ansheats.core.ui.AnshEatsProfileErrorScreen
 import com.ansheats.core.ui.DeepOrderTimelineCard
 import com.ansheats.core.ui.LanguageSelectorDialog
 import com.ansheats.core.ui.SupportCenterPanel
@@ -117,7 +118,9 @@ fun PartnerAppScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        runCatching { CredentialManager.create(context) }.getOrNull()
+    }
 
     val profileState by viewModel.userProfile.collectAsStateWithLifecycle()
     val restState by viewModel.partnerRestaurants.collectAsStateWithLifecycle()
@@ -137,7 +140,21 @@ fun PartnerAppScreen(
 
     val profile = (profileState as? UiState.Success)?.data
     if (profileState is UiState.Loading || restState is UiState.Loading) {
-        AnshEatsLoadingScreen("AnshEats Partner", "Loading your kitchen dashboard & KYC...")
+        AnshEatsLoadingScreen(
+            title = "AnshEats Partner",
+            subtitle = "Loading your kitchen dashboard & KYC...",
+            onSignOut = { signOut(credentialManager, scope) }
+        )
+        return
+    }
+    val partnerInitError = (profileState as? UiState.Error)?.message ?: (restState as? UiState.Error)?.message
+    if (partnerInitError != null) {
+        AnshEatsProfileErrorScreen(
+            title = "AnshEats Partner",
+            errorMessage = partnerInitError,
+            onRetry = { scope.launch { viewModel.repository.ensureUserProfile("PARTNER") } },
+            onSignOut = { signOut(credentialManager, scope) }
+        )
         return
     }
     if (profile != null && (!phoneVerifiedInSession || profile.phone.isBlank() || profile.passwordHash.isBlank())) {

@@ -100,6 +100,7 @@ import com.ansheats.core.theme.AnshEmerald
 import com.ansheats.core.theme.AnshSaffron
 import com.ansheats.core.theme.MonoFontFamily
 import com.ansheats.core.ui.AnshEatsLoadingScreen
+import com.ansheats.core.ui.AnshEatsProfileErrorScreen
 import com.ansheats.core.ui.DeepOrderTimelineCard
 import com.ansheats.core.ui.LanguageSelectorDialog
 import kotlinx.coroutines.launch
@@ -114,7 +115,9 @@ fun AdminAppScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        runCatching { CredentialManager.create(context) }.getOrNull()
+    }
 
     val profileState by viewModel.userProfile.collectAsStateWithLifecycle()
     val configState by viewModel.platformConfig.collectAsStateWithLifecycle()
@@ -136,7 +139,23 @@ fun AdminAppScreen(
 
     val profile = (profileState as? UiState.Success)?.data
     if (profileState is UiState.Loading) {
-        AnshEatsLoadingScreen("AnshEats Admin", "Loading God-Mode database & controls...")
+        AnshEatsLoadingScreen(
+            title = "AnshEats Admin",
+            subtitle = "Loading God-Mode database & controls...",
+            onSignOut = { signOut(credentialManager, scope) }
+        )
+        return
+    }
+    if (profileState is UiState.Error) {
+        AnshEatsProfileErrorScreen(
+            title = "AnshEats Admin",
+            errorMessage = (profileState as UiState.Error).message,
+            onRetry = {
+                scope.launch { viewModel.repository.ensureUserProfile("CUSTOMER") }
+                viewModel.retryAdminBootstrap()
+            },
+            onSignOut = { signOut(credentialManager, scope) }
+        )
         return
     }
     if (profile != null && (!phoneVerifiedInSession || profile.phone.isBlank() || profile.passwordHash.isBlank())) {

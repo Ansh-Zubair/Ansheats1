@@ -113,6 +113,7 @@ import com.ansheats.core.model.UserProfile
 import com.ansheats.core.theme.AnshEmerald
 import com.ansheats.core.theme.MonoFontFamily
 import com.ansheats.core.ui.AnshEatsLoadingScreen
+import com.ansheats.core.ui.AnshEatsProfileErrorScreen
 import com.ansheats.core.ui.DeepOrderTimelineCard
 import com.ansheats.core.ui.FeeBreakdownCard
 import com.ansheats.core.ui.LanguageSelectorDialog
@@ -133,7 +134,9 @@ fun CustomerAppScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        runCatching { CredentialManager.create(context) }.getOrNull()
+    }
 
     val profileState by viewModel.userProfile.collectAsStateWithLifecycle()
     val restaurantsState by viewModel.restaurants.collectAsStateWithLifecycle()
@@ -157,7 +160,20 @@ fun CustomerAppScreen(
 
     val profile = (profileState as? UiState.Success)?.data
     if (profileState is UiState.Loading) {
-        AnshEatsLoadingScreen(title = "AnshEats", subtitle = "Connecting to live partner kitchens...")
+        AnshEatsLoadingScreen(
+            title = "AnshEats",
+            subtitle = "Connecting to live partner kitchens...",
+            onSignOut = { signOut(credentialManager, scope) }
+        )
+        return
+    }
+    if (profileState is UiState.Error) {
+        AnshEatsProfileErrorScreen(
+            title = "AnshEats",
+            errorMessage = (profileState as UiState.Error).message,
+            onRetry = { scope.launch { viewModel.repository.ensureUserProfile("CUSTOMER") } },
+            onSignOut = { signOut(credentialManager, scope) }
+        )
         return
     }
     if (profile != null && (!phoneVerifiedInSession || profile.phone.isBlank() || profile.passwordHash.isBlank())) {

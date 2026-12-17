@@ -62,17 +62,18 @@ private fun DeliveryRootNavigation() {
     }
 
     val auth = remember { Firebase.auth }
+    var authRefreshTick by remember { mutableStateOf(0) }
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
     val webClientId = remember(context) { FirebaseBootstrap.readWebClientId(context) }
 
-    val user = currentUser
+    val user = currentUser ?: remember(authRefreshTick) { runCatching { auth.currentUser }.getOrNull() }
     if (user == null) {
         AnshEatsAuthScreen(
             appTitle = "AnshEats Delivery",
             appSubtitle = "Book gigs, live GPS or manual bike steering, KM bonuses & 10 PM night fare",
             heroImageRes = CoreR.drawable.img_delivery_rider,
             webClientId = webClientId,
-            onAuthSuccess = {}
+            onAuthSuccess = { authRefreshTick++ }
         )
     } else {
         key(user.uid) {

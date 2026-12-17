@@ -105,6 +105,7 @@ import com.ansheats.core.model.UiState
 import com.ansheats.core.theme.AnshEmerald
 import com.ansheats.core.theme.MonoFontFamily
 import com.ansheats.core.ui.AnshEatsLoadingScreen
+import com.ansheats.core.ui.AnshEatsProfileErrorScreen
 import com.ansheats.core.ui.DeepOrderTimelineCard
 import com.ansheats.core.ui.LanguageSelectorDialog
 import com.ansheats.core.ui.SupportCenterPanel
@@ -142,7 +143,9 @@ fun DeliveryAppScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        runCatching { CredentialManager.create(context) }.getOrNull()
+    }
 
     val profileState by viewModel.userProfile.collectAsStateWithLifecycle()
     val partnerState by viewModel.deliveryPartner.collectAsStateWithLifecycle()
@@ -181,7 +184,21 @@ fun DeliveryAppScreen(
     }
 
     if (profileState is UiState.Loading || partnerState is UiState.Loading) {
-        AnshEatsLoadingScreen("AnshEats Delivery Partner", "Loading rider profile & gig schedule...")
+        AnshEatsLoadingScreen(
+            title = "AnshEats Delivery Partner",
+            subtitle = "Loading rider profile & gig schedule...",
+            onSignOut = { signOut(credentialManager, scope) }
+        )
+        return
+    }
+    val deliveryInitError = (profileState as? UiState.Error)?.message ?: (partnerState as? UiState.Error)?.message
+    if (deliveryInitError != null) {
+        AnshEatsProfileErrorScreen(
+            title = "AnshEats Delivery Partner",
+            errorMessage = deliveryInitError,
+            onRetry = { scope.launch { viewModel.repository.ensureUserProfile("DELIVERY") } },
+            onSignOut = { signOut(credentialManager, scope) }
+        )
         return
     }
     if (profile != null && (!phoneVerifiedInSession || profile.phone.isBlank() || profile.passwordHash.isBlank())) {

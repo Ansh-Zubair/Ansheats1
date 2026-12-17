@@ -17,13 +17,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MarkEmailRead
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
@@ -34,11 +38,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -61,9 +70,12 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import com.ansheats.core.R
 import com.ansheats.core.data.AnshEatsRepository
+import com.ansheats.core.data.FirebaseBootstrap
 import com.ansheats.core.model.UserProfile
+import com.ansheats.core.theme.AnshEmerald
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -82,6 +94,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 tailrec fun Context?.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -137,10 +150,14 @@ fun attemptAutoSignIn(
         .build()
     scope.launch {
         try {
-            val cred = credentialManager.getCredential(activity, request).credential
+            val cred = withTimeout(10_000L) {
+                credentialManager.getCredential(activity, request).credential
+            }
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                withTimeout(15_000L) {
+                    Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                }
                 onAuthSuccess()
             } else {
                 onUnauthenticated()
@@ -157,6 +174,7 @@ fun onGoogleSignInClicked(
     context: Context,
     credentialManager: CredentialManager?,
     clientId: String,
+    onStatusUpdate: (String) -> Unit = {},
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
@@ -174,43 +192,86 @@ fun onGoogleSignInClicked(
         onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
         return
     }
-    val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
-    val request = GetCredentialRequest.Builder().addCredentialOption(signInOption).build()
+
     scope.launch {
         try {
-            val cred = credentialManager.getCredential(activity, request).credential
-            if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
+            onStatusUpdate("Opening Google account selector...")
+            val cred = try {
+                val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+                val req = GetCredentialRequest.Builder().addCredentialOption(signInOption).build()
+                credentialManager.getCredential(activity, req).credential
+            } catch (noCred: NoCredentialException) {
+                Log.w("Auth", "GetSignInWithGoogleOption returned NoCredential, falling back to GetGoogleIdOption", noCred)
+                val fallbackOpt = GetGoogleIdOption.Builder()
+                    .setFilterByAuthorizedAccounts(false)
+                    .setServerClientId(clientId)
+                    .setAutoSelectEnabled(false)
+                    .build()
+                val fallbackReq = GetCredentialRequest.Builder().addCredentialOption(fallbackOpt).build()
+                credentialManager.getCredential(activity, fallbackReq).credential
+            }
+
+            onStatusUpdate("Verifying Google token with Firebase...")
+            val token = when {
+                cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL ->
+                    GoogleIdTokenCredential.createFrom(cred.data).idToken
+                else -> {
+                    runCatching { GoogleIdTokenCredential.createFrom(cred.data).idToken }.getOrNull()
+                }
+            }
+
+            if (token.isNullOrBlank()) {
+                onAuthError("Selected account did not return a Google ID token. Check SHA-1 & OAuth client in Firebase Console.")
+                return@launch
+            }
+
+            withTimeout(20_000L) {
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+            }
+            if (Firebase.auth.currentUser != null) {
+                onStatusUpdate("Signed in! Opening workspace...")
                 onAuthSuccess()
             } else {
-                onAuthError("Unexpected credential type")
+                onAuthError("Firebase authentication returned null user. Check Firebase Console -> Authentication -> Google.")
             }
         } catch (e: GetCredentialCancellationException) {
-            Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
+            Log.w("Auth", "Google Sign-In cancelled: ${e.message}", e)
             onAuthCancelled()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Sign in failed")
+            val raw = e.localizedMessage ?: e.javaClass.simpleName
+            val friendly = when {
+                raw.contains("10") || raw.contains("DEVELOPER_ERROR", ignoreCase = true) || raw.contains("28444") ->
+                    "OAuth / SHA-1 mismatch for ${context.packageName}. Add SHA-1 42:E6:7E:58:4F:5C:15:0D:56:B9:6E:11:D9:B3:0C:40:89:69:0D:00 for ${context.packageName} in Firebase Console."
+                raw.contains("16") ->
+                    "Google Play Services could not fetch token ($raw). Check internet connection and try again."
+                raw.contains("Timed out", ignoreCase = true) ->
+                    "Sign-in timed out contacting Firebase. Check internet connection and retry."
+                else -> raw
+            }
+            onAuthError(friendly)
         }
     }
 }
 
 fun signOut(
-    credentialManager: CredentialManager,
+    credentialManager: CredentialManager?,
     scope: CoroutineScope,
     onSignOutComplete: () -> Unit = {}
 ) {
     scope.launch {
         withContext(NonCancellable) {
             try {
-                credentialManager.clearCredentialState(ClearCredentialStateRequest())
+                credentialManager?.clearCredentialState(ClearCredentialStateRequest())
             } catch (e: Exception) {
                 Log.w("Auth", "Failed to clear credential state: ${e.message}")
             } finally {
-                Firebase.auth.signOut()
+                try {
+                    Firebase.auth.signOut()
+                } catch (_: Throwable) {
+                }
                 onSignOutComplete()
             }
         }
@@ -235,18 +296,32 @@ fun AnshEatsAuthScreen(
             null
         }
     }
+
+    var authTab by remember { mutableIntStateOf(0) } // 0 = Google, 1 = Email 6-Digit OTP + Password
     var isLoading by remember { mutableStateOf(false) }
+    var statusText by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
+    // Email + 6-digit OTP + Password Signup State
+    var emailStep by remember { mutableIntStateOf(1) } // 1 = Email, 2 = 6-digit OTP, 3 = Password, 4 = Done!
+    var signupEmail by remember { mutableStateOf("") }
+    var otpInput by remember { mutableStateOf("") }
+    var signupPassword by remember { mutableStateOf("") }
+    var signupConfirmPassword by remember { mutableStateOf("") }
+    var emailBusy by remember { mutableStateOf(false) }
+    var emailFeedback by remember { mutableStateOf<String?>(null) }
+
     LaunchedEffect(webClientId) {
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            clientId = webClientId,
-            onAuthSuccess = onAuthSuccess,
-            onUnauthenticated = {},
-            scope = scope
-        )
+        if (!isLoading) {
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                clientId = webClientId,
+                onAuthSuccess = onAuthSuccess,
+                onUnauthenticated = {},
+                scope = scope
+            )
+        }
     }
 
     Box(
@@ -276,108 +351,351 @@ fun AnshEatsAuthScreen(
                 contentDescription = "$appTitle welcome artwork",
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(210.dp)
+                    .height(190.dp)
                     .clip(RoundedCornerShape(24.dp)),
                 contentScale = ContentScale.Crop
             )
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(16.dp))
             Image(
                 painter = painterResource(id = R.drawable.ic_ansheats_logo),
                 contentDescription = "$appTitle emblem",
                 modifier = Modifier
-                    .size(72.dp)
-                    .clip(RoundedCornerShape(18.dp))
+                    .size(64.dp)
+                    .clip(RoundedCornerShape(16.dp))
             )
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = appTitle,
                 style = MaterialTheme.typography.displaySmall,
                 color = MaterialTheme.colorScheme.onBackground
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = appSubtitle,
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-            ) {
-                Column(modifier = Modifier.padding(20.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Filled.VerifiedUser,
-                            contentDescription = "Verified Google sign-in",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.size(10.dp))
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                SegmentedButton(
+                    selected = authTab == 0,
+                    onClick = { authTab = 0 },
+                    shape = SegmentedButtonDefaults.itemShape(0, 2)
+                ) {
+                    Text("Google Sign-In")
+                }
+                SegmentedButton(
+                    selected = authTab == 1,
+                    onClick = { authTab = 1 },
+                    shape = SegmentedButtonDefaults.itemShape(1, 2)
+                ) {
+                    Text("Email OTP Signup")
+                }
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+
+            if (authTab == 0) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                ) {
+                    Column(modifier = Modifier.padding(20.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Filled.VerifiedUser,
+                                contentDescription = "Verified Google sign-in",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.size(10.dp))
+                            Text(
+                                text = "Secure Google Account Sign-In",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "Secure Google Account Sign-In",
-                            style = MaterialTheme.typography.titleMedium
+                            text = "Sign in with your Google Account to sync orders, KYC verification, masked calling, and live GPS updates.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Sign in with your Google Account to sync orders, KYC verification, masked calling, and live GPS updates.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Button(
-                        onClick = {
-                            errorMessage = null
-                            isLoading = true
-                            onGoogleSignInClicked(
-                                context = context,
-                                credentialManager = credentialManager,
-                                clientId = webClientId,
-                                onAuthSuccess = {
-                                    isLoading = false
-                                    onAuthSuccess()
-                                },
-                                onAuthError = { msg ->
-                                    isLoading = false
-                                    errorMessage = msg
-                                },
-                                scope = scope,
-                                onAuthCancelled = {
-                                    isLoading = false
-                                }
-                            )
-                        },
-                        enabled = !isLoading,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .testTag("google_sign_in_button")
-                    ) {
-                        if (isLoading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(22.dp),
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Text("Sign in with Google", fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Button(
+                            onClick = {
+                                errorMessage = null
+                                statusText = null
+                                isLoading = true
+                                onGoogleSignInClicked(
+                                    context = context,
+                                    credentialManager = credentialManager,
+                                    clientId = webClientId,
+                                    onStatusUpdate = { statusText = it },
+                                    onAuthSuccess = {
+                                        isLoading = false
+                                        onAuthSuccess()
+                                    },
+                                    onAuthError = { msg ->
+                                        isLoading = false
+                                        statusText = null
+                                        errorMessage = msg
+                                    },
+                                    scope = scope,
+                                    onAuthCancelled = {
+                                        isLoading = false
+                                        statusText = null
+                                    }
+                                )
+                            },
+                            enabled = !isLoading,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .testTag("google_sign_in_button")
+                        ) {
+                            if (isLoading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(22.dp),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(statusText ?: "Signing in...", fontWeight = FontWeight.Bold)
+                            } else {
+                                Text("Sign in with Google", fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        errorMessage?.let { err ->
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Surface(
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text(
+                                    text = err,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                            }
                         }
                     }
-
-                    errorMessage?.let { err ->
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Surface(
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text(
-                                text = err,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.padding(12.dp)
+                }
+            } else {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = if (emailStep == 4) Icons.Filled.CheckCircle else Icons.Filled.MarkEmailRead,
+                                contentDescription = "Email OTP Signup",
+                                tint = if (emailStep == 4) AnshEmerald else MaterialTheme.colorScheme.primary
                             )
+                            Spacer(modifier = Modifier.size(10.dp))
+                            Text(
+                                text = when (emailStep) {
+                                    1 -> "Step 1/3: Enter Your Email"
+                                    2 -> "Step 2/3: Enter 6-Digit Email OTP"
+                                    3 -> "Step 3/3: Create Password"
+                                    else -> "Email Verified & Password Set ✅"
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        when (emailStep) {
+                            1 -> {
+                                OutlinedTextField(
+                                    value = signupEmail,
+                                    onValueChange = { signupEmail = it },
+                                    label = { Text("Email Address") },
+                                    leadingIcon = { Icon(Icons.Filled.Email, contentDescription = "Email") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().testTag("email_signup_input")
+                                )
+                                Button(
+                                    onClick = {
+                                        emailFeedback = null
+                                        emailBusy = true
+                                        scope.launch {
+                                            val res = EmailOtpManager.sendOtpEmail(signupEmail, appTitle)
+                                            emailBusy = false
+                                            res.onSuccess {
+                                                emailStep = 2
+                                                emailFeedback = "6-digit OTP sent to ${signupEmail.trim()} from AnshEats."
+                                            }.onFailure {
+                                                emailFeedback = it.localizedMessage ?: "Failed to send OTP"
+                                            }
+                                        }
+                                    },
+                                    enabled = !emailBusy,
+                                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("send_email_otp_btn")
+                                ) {
+                                    if (emailBusy) {
+                                        CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Sending 6-Digit OTP...")
+                                    } else {
+                                        Text("Send 6-Digit OTP")
+                                    }
+                                }
+                            }
+
+                            2 -> {
+                                Text(
+                                    text = "Enter the 6-digit code sent to ${signupEmail.trim()}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                OutlinedTextField(
+                                    value = otpInput,
+                                    onValueChange = { if (it.length <= 6) otpInput = it.filter { ch -> ch.isDigit() } },
+                                    label = { Text("6-Digit OTP") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().testTag("email_otp_code_input")
+                                )
+                                Button(
+                                    onClick = {
+                                        emailFeedback = null
+                                        EmailOtpManager.verifyOtp(signupEmail, otpInput)
+                                            .onSuccess {
+                                                emailStep = 3
+                                                emailFeedback = "OTP verified! Now set your password."
+                                            }
+                                            .onFailure {
+                                                emailFeedback = it.localizedMessage ?: "Invalid OTP"
+                                            }
+                                    },
+                                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("verify_email_otp_btn")
+                                ) {
+                                    Text("Verify 6-Digit OTP")
+                                }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    TextButton(onClick = { emailStep = 1; emailFeedback = null }) { Text("Change Email") }
+                                    TextButton(
+                                        onClick = {
+                                            emailBusy = true
+                                            scope.launch {
+                                                val res = EmailOtpManager.sendOtpEmail(signupEmail, appTitle)
+                                                emailBusy = false
+                                                res.onSuccess { emailFeedback = "New 6-digit OTP sent!" }
+                                                    .onFailure { emailFeedback = it.localizedMessage ?: "Resend failed" }
+                                            }
+                                        },
+                                        enabled = !emailBusy
+                                    ) { Text("Resend OTP") }
+                                }
+                            }
+
+                            3 -> {
+                                OutlinedTextField(
+                                    value = signupPassword,
+                                    onValueChange = { signupPassword = it },
+                                    label = { Text("Create Password (min 6 chars)") },
+                                    leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = "Password") },
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().testTag("email_signup_password")
+                                )
+                                OutlinedTextField(
+                                    value = signupConfirmPassword,
+                                    onValueChange = { signupConfirmPassword = it },
+                                    label = { Text("Confirm Password") },
+                                    leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = "Confirm password") },
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Button(
+                                    onClick = {
+                                        emailFeedback = null
+                                        if (signupPassword != signupConfirmPassword) {
+                                            emailFeedback = "Passwords do not match"
+                                            return@Button
+                                        }
+                                        EmailOtpManager.saveVerifiedEmailAccount(context, signupEmail, signupPassword)
+                                            .onSuccess {
+                                                emailStep = 4
+                                                emailFeedback = "Done ✅ Email ${signupEmail.trim()} & Password verified!"
+                                            }
+                                            .onFailure {
+                                                emailFeedback = it.localizedMessage ?: "Failed to save password"
+                                            }
+                                    },
+                                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("email_signup_done_btn")
+                                ) {
+                                    Text("Save Password & Done ✅")
+                                }
+                            }
+
+                            else -> {
+                                Surface(
+                                    color = AnshEmerald.copy(alpha = 0.14f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = "Email (${signupEmail.trim()}) and Password verified ✅\nTap below to authorize your Google Cloud session and enter $appTitle.",
+                                        color = AnshEmerald,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(12.dp)
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        errorMessage = null
+                                        isLoading = true
+                                        onGoogleSignInClicked(
+                                            context = context,
+                                            credentialManager = credentialManager,
+                                            clientId = webClientId,
+                                            onStatusUpdate = { statusText = it },
+                                            onAuthSuccess = {
+                                                isLoading = false
+                                                onAuthSuccess()
+                                            },
+                                            onAuthError = { msg ->
+                                                isLoading = false
+                                                emailFeedback = msg
+                                            },
+                                            scope = scope,
+                                            onAuthCancelled = { isLoading = false }
+                                        )
+                                    },
+                                    enabled = !isLoading,
+                                    modifier = Modifier.fillMaxWidth().height(52.dp)
+                                ) {
+                                    if (isLoading) {
+                                        CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(statusText ?: "Entering $appTitle...")
+                                    } else {
+                                        Text("Continue to $appTitle ✅", fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+
+                        emailFeedback?.let { msg ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(msg, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
+                            }
                         }
                     }
                 }
@@ -544,7 +862,7 @@ fun FirebaseSetupPendingScreen(
     var jsonInput by remember { mutableStateOf("") }
     var dbIdInput by remember {
         mutableStateOf(
-            com.ansheats.core.data.FirebaseBootstrap.readStringRes(context, "firestore_database_id", "")
+            FirebaseBootstrap.readStringRes(context, "firestore_database_id", "")
         )
     }
     var error by remember { mutableStateOf<String?>(null) }
@@ -605,7 +923,7 @@ fun FirebaseSetupPendingScreen(
             Button(
                 onClick = {
                     error = null
-                    com.ansheats.core.data.FirebaseBootstrap
+                    FirebaseBootstrap
                         .saveRuntimeConfigFromJson(context, jsonInput, dbIdInput)
                         .onSuccess { onConfigured() }
                         .onFailure { error = it.localizedMessage ?: "Invalid JSON" }

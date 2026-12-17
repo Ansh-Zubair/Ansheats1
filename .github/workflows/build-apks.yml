@@ -53,6 +53,18 @@ jobs:
             fi
           fi
 
+      - name: Configure SMTP Secrets into .env (if configured)
+        env:
+          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+        run: |
+          if [ -n "$SMTP_USERNAME" ] || [ -n "$SMTP_PASSWORD" ]; then
+            {
+              [ -n "$SMTP_USERNAME" ] && printf 'SMTP_USERNAME=%s\n' "$SMTP_USERNAME"
+              [ -n "$SMTP_PASSWORD" ] && printf 'SMTP_PASSWORD=%s\n' "$SMTP_PASSWORD"
+            } > .env
+          fi
+
       - name: Grant Gradle Wrapper Execute Permission
         run: chmod +x gradlew
 
