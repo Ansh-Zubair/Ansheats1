@@ -112,7 +112,7 @@ class AnshEatsRepository(
     }
 
     suspend fun ensureAdminRecord(): Result<Unit> {
-        if (localStore != null) return Result.success(Unit)
+        localStore?.let { return it.ensureAdminRecord() }
         val user = auth.currentUser ?: return Result.failure(IllegalStateException("Not signed in"))
         val path = "admins/${user.uid}"
         return try {

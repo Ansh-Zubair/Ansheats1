@@ -3,6 +3,7 @@ package com.ansheats.core.auth
 import android.content.Context
 import android.util.Base64
 import com.ansheats.core.BuildConfig
+import com.ansheats.core.data.AnshEatsWorkspaceSync
 import com.ansheats.core.data.SecurityHashUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -128,15 +129,24 @@ object EmailOtpManager {
     }
 
     private fun loadAccountsArray(context: Context): JSONArray {
+        AnshEatsWorkspaceSync.pullLatestAccountsIfNewer(context)
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val raw = prefs.getString(KEY_ACCOUNTS, "[]") ?: "[]"
         return runCatching { JSONArray(raw) }.getOrElse { JSONArray() }
     }
 
     private fun saveAccountsArray(context: Context, array: JSONArray) {
+        val version = System.currentTimeMillis()
+        val json = array.toString()
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        prefs.edit().putString(KEY_ACCOUNTS, array.toString()).apply()
+        prefs.edit()
+            .putString(KEY_ACCOUNTS, json)
+            .putLong("accounts_version", version)
+            .apply()
+        AnshEatsWorkspaceSync.pushAccountsAsync(context, json, version)
     }
+
+    fun hasAnyRegisteredAccount(context: Context): Boolean = loadAccountsArray(context).length() > 0
 
     fun isAccountRegistered(context: Context, email: String): Boolean {
         val clean = email.trim().lowercase()

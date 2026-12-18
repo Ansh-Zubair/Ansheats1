@@ -311,7 +311,7 @@ fun AnshEatsAuthScreen(
     }
 
     // 0 = Login Account, 1 = Create Account (Email + 6-Digit OTP + Password), 2 = Google Sign-In ONLY
-    var authTab by remember { mutableIntStateOf(0) }
+    var authTab by remember { mutableIntStateOf(if (EmailOtpManager.hasAnyRegisteredAccount(context)) 0 else 1) }
     var isGoogleLoading by remember { mutableStateOf(false) }
     var googleStatus by remember { mutableStateOf<String?>(null) }
     var googleError by remember { mutableStateOf<String?>(null) }
@@ -685,7 +685,7 @@ fun AnshEatsAuthScreen(
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = "Direct email signup — no Google prompt required",
+                                        text = "Syncs across Customer, Partner, Delivery & Admin — no Google popup!",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -958,12 +958,25 @@ fun AnshEatsAuthScreen(
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text(
-                                        text = err,
-                                        color = MaterialTheme.colorScheme.onErrorContainer,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        modifier = Modifier.padding(12.dp)
-                                    )
+                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            text = err,
+                                            color = MaterialTheme.colorScheme.onErrorContainer,
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                        Button(
+                                            onClick = { authTab = 1 },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text("Use Create Email (6-Digit OTP) Instead →", fontWeight = FontWeight.Bold)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { authTab = 0 },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text("Login with Email & Password →")
+                                        }
+                                    }
                                 }
                             }
 

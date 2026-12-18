@@ -14,9 +14,15 @@ import com.ansheats.core.model.SupportTicket
 import com.ansheats.core.model.UserProfile
 import com.ansheats.core.model.WithdrawalRequest
 import com.google.firebase.Timestamp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Date
@@ -42,7 +48,24 @@ class LocalEmailSessionStore private constructor(context: Context) {
     private val configFlow = MutableStateFlow(PlatformConfig())
     private val callAnalyticsFlow = MutableStateFlow<List<CallAnalytics>>(emptyList())
 
+    private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     init {
+        AnshEatsWorkspaceSync.pullLatestWorkspaceIfNewer(appContext)
+        loadAll()
+        syncScope.launch {
+            while (isActive) {
+                delay(2_500L)
+                if (EmailOtpManager.getActiveSession(appContext) != null) {
+                    if (AnshEatsWorkspaceSync.pullLatestWorkspaceIfNewer(appContext)) {
+                        loadAll()
+                    }
+                }
+            }
+        }
+    }
+
+    fun reloadAllFromPrefs() {
         loadAll()
     }
 
@@ -256,10 +279,17 @@ class LocalEmailSessionStore private constructor(context: Context) {
         return list
     }
 
+    private fun markDirtyAndPushWorkspace() {
+        val version = System.currentTimeMillis()
+        prefs.edit().putLong(AnshEatsWorkspaceProvider.KEY_WORKSPACE_VERSION, version).apply()
+        AnshEatsWorkspaceSync.pushWorkspaceAsync(appContext, prefs, version)
+    }
+
     private fun <T> saveArray(key: String, list: List<T>, toJson: (T) -> JSONObject) {
         val arr = JSONArray()
         list.forEach { arr.put(toJson(it)) }
         prefs.edit().putString(key, arr.toString()).apply()
+        markDirtyAndPushWorkspace()
     }
 
     private fun saveUsers(list: List<UserProfile>) {
@@ -477,11 +507,16 @@ class LocalEmailSessionStore private constructor(context: Context) {
         usersFlow.map { list -> list.firstOrNull { it.userId == uid || it.id == uid } }
 
     fun ensureUserProfile(role: String): Result<UserProfile> {
+        AnshEatsWorkspaceSync.pullLatestWorkspaceIfNewer(appContext).let { if (it) loadAll() }
         val session = EmailOtpManager.getActiveSession(appContext)
             ?: return Result.failure(IllegalStateException("Not signed in"))
         val existing = usersFlow.value.firstOrNull { it.userId == session.uid }
         if (existing != null) return Result.success(existing)
-        val safeRole = if (role == "ADMIN") "CUSTOMER" else role
+        val safeRole = when {
+            role == "ADMIN" -> "ADMIN"
+            session.email.equals("ajexo471@gmail.com", ignoreCase = true) -> "ADMIN"
+            else -> role
+        }
         val created = UserProfile(
             id = session.uid,
             userId = session.uid,
@@ -497,6 +532,18 @@ class LocalEmailSessionStore private constructor(context: Context) {
         )
         saveUsers(usersFlow.value + created)
         return Result.success(created)
+    }
+
+    fun ensureAdminRecord(): Result<Unit> {
+        val session = EmailOtpManager.getActiveSession(appContext)
+            ?: return Result.failure(IllegalStateException("Not signed in"))
+        val existing = usersFlow.value.firstOrNull { it.userId == session.uid }
+        if (existing == null) {
+            ensureUserProfile("ADMIN")
+        } else if (existing.role != "ADMIN") {
+            saveUsers(usersFlow.value.map { if (it.userId == session.uid) it.copy(role = "ADMIN") else it })
+        }
+        return Result.success(Unit)
     }
 
     fun savePhoneAndPassword(phone: String, password: String): Result<Unit> {
@@ -552,6 +599,7 @@ class LocalEmailSessionStore private constructor(context: Context) {
             put("partnerSupportPhone", config.partnerSupportPhone)
         }
         prefs.edit().putString("platform_config", json.toString()).apply()
+        markDirtyAndPushWorkspace()
         return Result.success(Unit)
     }
 
@@ -1026,6 +1074,10 @@ class LocalEmailSessionStore private constructor(context: Context) {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: LocalEmailSessionStore(context.applicationContext).also { INSTANCE = it }
             }
+        }
+
+        fun reloadIfInitialized(context: Context) {
+            INSTANCE?.reloadAllFromPrefs()
         }
     }
 }

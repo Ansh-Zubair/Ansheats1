@@ -1,9 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <permission
+        android:name="com.ansheats.permission.WORKSPACE_SYNC"
+        android:protectionLevel="signature" />
+
+    <uses-permission android:name="com.ansheats.permission.WORKSPACE_SYNC" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
+    <queries>
+        <package android:name="com.ansheats" />
+        <package android:name="com.ansheats.partner" />
+        <package android:name="com.ansheats.delivery" />
+        <package android:name="com.ansheatsadmin" />
+    </queries>
+
+    <application>
+        <provider
+            android:name="com.ansheats.core.data.AnshEatsWorkspaceProvider"
+            android:authorities="${applicationId}.ansheats.workspace"
+            android:exported="true"
+            android:permission="com.ansheats.permission.WORKSPACE_SYNC" />
+    </application>
 </manifest>
