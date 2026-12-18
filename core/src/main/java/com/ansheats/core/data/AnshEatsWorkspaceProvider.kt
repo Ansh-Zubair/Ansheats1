@@ -3,8 +3,10 @@ package com.ansheats.core.data
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
+import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -125,11 +127,30 @@ object AnshEatsWorkspaceSync {
         "platform_config"
     )
 
+    private fun isProviderAvailable(context: Context, authority: String): Boolean {
+        return runCatching {
+            val pm = context.packageManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.resolveContentProvider(authority, PackageManager.ComponentInfoFlags.of(0L)) != null
+            } else {
+                @Suppress("DEPRECATION")
+                pm.resolveContentProvider(authority, 0) != null
+            }
+        }.getOrDefault(false)
+    }
+
     private fun siblingUris(context: Context): List<Uri> {
         val ownPkg = context.packageName
         return ALL_PACKAGES
             .filter { it != ownPkg }
-            .map { pkg -> Uri.parse("content://$pkg.ansheats.workspace") }
+            .mapNotNull { pkg ->
+                val authority = "$pkg.ansheats.workspace"
+                if (isProviderAvailable(context, authority)) {
+                    Uri.parse("content://$authority")
+                } else {
+                    null
+                }
+            }
     }
 
     fun exportWorkspaceBundleJson(prefs: android.content.SharedPreferences): String {
